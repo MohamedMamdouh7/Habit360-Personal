@@ -360,16 +360,20 @@ class _TodoCard extends StatelessWidget {
               final copy = task;
               await state.deleteTodo(task.id);
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(s.t('Task deleted', 'تم حذف المهمة')),
-                    action: SnackBarAction(
-                      label: s.undo,
-                      textColor: palette.tealAccent,
-                      onPressed: () => state.restoreTodo(copy),
+                ScaffoldMessenger.of(context)
+                  ..clearSnackBars()
+                  ..showSnackBar(
+                    SnackBar(
+                      duration: const Duration(seconds: 3),
+                      persist: false,
+                      content: Text(s.t('Task deleted', 'تم حذف المهمة')),
+                      action: SnackBarAction(
+                        label: s.undo,
+                        textColor: palette.tealAccent,
+                        onPressed: () => state.restoreTodo(copy),
+                      ),
                     ),
-                  ),
-                );
+                  );
               }
             },
           ),

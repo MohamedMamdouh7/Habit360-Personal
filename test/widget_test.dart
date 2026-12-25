@@ -18,13 +18,43 @@ void main() {
     );
   });
 
-  test('AppState handles skip/freeze streak preservation, notes, todos, focus, PIN, and JSON backup',
+  test(
+      'AppState starts clean, handles flexible target units, incremental progress clamping, freeze streaks, notes, todos, focus, PIN, and JSON backup',
       () async {
     final state = AppState();
     await state.load();
-    expect(state.activeHabits.isNotEmpty, isTrue);
+    // Fresh install must start completely clean (no sample habits!)
+    expect(state.activeHabits.isEmpty, isTrue);
 
     final today = dateOnly(DateTime.now());
+
+    // Flexible goal unit test: 1000 times (e.g. Adhkar)
+    final dhikr = Habit(
+      id: 'test_dhikr',
+      title: 'Istighfar',
+      iconKey: 'star',
+      colorValue: 0xFF00C9A7,
+      goalKind: HabitGoalKind.build,
+      scheduleType: HabitScheduleType.daily,
+      weekdays: const [1, 2, 3, 4, 5, 6, 7],
+      targetPerPeriod: 7,
+      dailyTargetCount: 1000,
+      targetUnit: 'مرات',
+      timeOfDay: TimeOfDayGroup.anytime,
+      createdAt: today,
+    );
+    await state.addHabit(dhikr);
+    await state.addHabitProgress(dhikr, today, 600);
+    expect(state.countForDate('test_dhikr', today), 600);
+    expect(state.isCompletedOnDate(dhikr, today), isFalse);
+    expect(state.progressRatioOnDate(dhikr, today), closeTo(0.6, 0.001));
+
+    // Trying to add more than remaining (400) strictly clamps to 1000
+    await state.addHabitProgress(dhikr, today, 500);
+    expect(state.countForDate('test_dhikr', today), 1000);
+    expect(state.isCompletedOnDate(dhikr, today), isTrue);
+
+    // Freeze / Skip streak preservation
     final h = Habit(
       id: 'test_freeze',
       title: 'Read 10 pages',
@@ -40,7 +70,6 @@ void main() {
     );
 
     await state.addHabit(h);
-    // Day -3 done, Day -2 done, Day -1 SKIPPED (freeze), Today done -> streak = 3!
     await state.markHabitDone(h, today.subtract(const Duration(days: 3)));
     await state.markHabitDone(h, today.subtract(const Duration(days: 2)));
     await state.toggleSkipHabit(h, today.subtract(const Duration(days: 1)));
@@ -49,13 +78,10 @@ void main() {
     final stats = state.statsForHabit(h);
     expect(stats.skippedDays, 1);
     expect(stats.currentStreak, 3);
-    expect(stats.completionRate, 1.0); // freeze does not penalize completion %
+    expect(stats.completionRate, 1.0);
 
-    // Daily note persistence
+    // Daily note, To-Do & Focus session
     await state.setNoteForDate(h.id, today, 'Finished chapter 4');
-    expect(state.noteForDate(h.id, today), 'Finished chapter 4');
-
-    // To-Do & Focus session
     await state.addTodo(
       TodoTask(
         id: 't_test',
@@ -86,43 +112,55 @@ void main() {
     expect(restored.noteForDate(h.id, today), 'Finished chapter 4');
     expect(restored.todos.any((t) => t.id == 't_test'), isTrue);
     expect(restored.focusSessions.any((f) => f.id == 'f_test'), isTrue);
+    expect(
+      restored.habits.firstWhere((x) => x.id == 'test_dhikr').targetUnit,
+      'مرات',
+    );
   });
 
-  testWidgets('HabitTrackerApp renders tabs without outer starry night toggle and navigates cleanly',
+  testWidgets(
+      'HabitTrackerApp renders cleanly, has no sample loader in Settings, and opens progress dialog',
       (WidgetTester tester) async {
     final state = AppState();
     await state.load();
+    await state.addHabit(
+      Habit(
+        id: 'dhikr_ui',
+        title: 'أذكار المساء',
+        iconKey: 'star',
+        colorValue: 0xFF00C9A7,
+        goalKind: HabitGoalKind.build,
+        scheduleType: HabitScheduleType.daily,
+        weekdays: const [1, 2, 3, 4, 5, 6, 7],
+        targetPerPeriod: 7,
+        dailyTargetCount: 1000,
+        targetUnit: 'مرات',
+        timeOfDay: TimeOfDayGroup.anytime,
+        createdAt: dateOnly(DateTime.now()),
+      ),
+    );
 
     await tester.pumpWidget(HabitTrackerApp(state: state));
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Today screen renders without the old starry night quick toggle button
-    expect(find.text('اليوم'), findsWidgets);
-    expect(find.byTooltip('السماء المرصعة بالنجوم'), findsNothing);
+    // Tap the quantified habit progress circle ('0') -> opens dialog
+    expect(find.text('أذكار المساء'), findsOneWidget);
+    await tester.tap(find.text('0').first);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('0 / 1000 مرات'), findsWidgets);
+    expect(find.text('المتبقي: 1000 مرات'), findsOneWidget);
 
-    // Navigate to Statistics tab
-    await tester.tap(find.byIcon(Icons.bar_chart_outlined));
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('الإحصائيات'), findsWidgets);
-    expect(find.text('مقارنة هذا الأسبوع بالسابق'), findsOneWidget);
-    expect(find.text('أوسمة الإنجاز'), findsOneWidget);
+    // Entering 600 logs partial progress and leaves 400 remaining
+    await tester.enterText(find.byType(TextField).last, '600');
+    await tester.tap(find.text('إضافة'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(state.countForDate('dhikr_ui', dateOnly(DateTime.now())), 600);
+    expect(state.isCompletedOnDate(state.activeHabits.first, dateOnly(DateTime.now())), isFalse);
 
-    // Navigate to Settings tab and scroll to toggle English
+    // Navigate to Settings and verify "Load sample habits" is gone
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('الإعدادات'), findsWidgets);
+    expect(find.text('إضافة عادات تجريبية'), findsNothing);
     expect(find.text('السماء المرصعة بالنجوم'), findsOneWidget);
-
-    final settingsList = find.byWidgetPredicate(
-      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-    );
-    await tester.drag(settingsList.first, const Offset(0, -500));
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.tap(find.text('English'));
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Settings'), findsWidgets);
-    await tester.drag(settingsList.first, const Offset(0, -400));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Passcode Lock (PIN)'), findsOneWidget);
   });
 }

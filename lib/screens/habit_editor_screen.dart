@@ -37,6 +37,19 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
   late final TextEditingController _subtaskController;
   late final TextEditingController _savedMoneyController;
   late final TextEditingController _savedMinutesController;
+  late final TextEditingController _dailyTargetController;
+  late final TextEditingController _customUnitController;
+  late String _selectedUnitKey;
+
+  static const List<String> _knownUnitKeys = [
+    'check',
+    'times',
+    'pages',
+    'minutes',
+    'glasses',
+    'km',
+    'custom',
+  ];
 
   bool get _isEditing => widget.existingHabit != null;
 
@@ -79,6 +92,25 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
           ? existing!.dailySavedMinutes.toString()
           : '',
     );
+    _dailyTargetController = TextEditingController(
+      text: _dailyTargetCount > 1 ? '$_dailyTargetCount' : '10',
+    );
+    final existingUnit = existing?.targetUnit.trim() ?? '';
+    if (_dailyTargetCount <= 1) {
+      _selectedUnitKey = 'check';
+      _customUnitController = TextEditingController();
+    } else if (_knownUnitKeys.contains(existingUnit) &&
+        existingUnit != 'check' &&
+        existingUnit != 'custom') {
+      _selectedUnitKey = existingUnit;
+      _customUnitController = TextEditingController();
+    } else if (existingUnit.isEmpty) {
+      _selectedUnitKey = 'times';
+      _customUnitController = TextEditingController();
+    } else {
+      _selectedUnitKey = 'custom';
+      _customUnitController = TextEditingController(text: existingUnit);
+    }
 
     if (existing != null && existing.hasReminder) {
       _reminder = TimeOfDay(
@@ -94,16 +126,36 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
     _subtaskController.dispose();
     _savedMoneyController.dispose();
     _savedMinutesController.dispose();
+    _dailyTargetController.dispose();
+    _customUnitController.dispose();
     super.dispose();
+  }
+
+  String _resolvedUnitLabel(AppStrings s) {
+    return switch (_selectedUnitKey) {
+      'times' => s.unitTimes,
+      'pages' => s.unitPages,
+      'minutes' => s.unitMinutes,
+      'glasses' => s.unitGlasses,
+      'km' => s.unitKm,
+      'custom' => _customUnitController.text.trim(),
+      _ => '',
+    };
   }
 
   Future<void> _save() async {
     final s = AppStrings.of(context);
     final title = _nameController.text.trim();
     if (title.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.pleaseEnterName)),
-      );
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 3),
+            persist: false,
+            content: Text(s.pleaseEnterName),
+          ),
+        );
       return;
     }
 
@@ -120,6 +172,15 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
     final savedMinutes =
         int.tryParse(_savedMinutesController.text.trim()) ?? 0;
 
+    final isQuantified = _goalKind == HabitGoalKind.build &&
+        effectiveSchedule == HabitScheduleType.daily &&
+        _selectedUnitKey != 'check';
+    final parsedTarget =
+        (int.tryParse(_dailyTargetController.text.trim()) ?? _dailyTargetCount)
+            .clamp(1, 1000000);
+    final effectiveTarget = isQuantified ? parsedTarget : 1;
+    final effectiveUnit = isQuantified ? _resolvedUnitLabel(s) : '';
+
     if (_isEditing) {
       final updated = widget.existingHabit!.copyWith(
         title: title,
@@ -129,11 +190,8 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         scheduleType: effectiveSchedule,
         weekdays: sortedWeekdays,
         targetPerPeriod: _targetPerPeriod,
-        dailyTargetCount:
-            effectiveSchedule == HabitScheduleType.daily &&
-                    _goalKind == HabitGoalKind.build
-                ? _dailyTargetCount
-                : 1,
+        dailyTargetCount: effectiveTarget,
+        targetUnit: effectiveUnit,
         timeOfDay: _timeOfDay,
         reminderHour: _reminder?.hour,
         reminderMinute: _reminder?.minute,
@@ -153,11 +211,8 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         scheduleType: effectiveSchedule,
         weekdays: sortedWeekdays,
         targetPerPeriod: _targetPerPeriod,
-        dailyTargetCount:
-            effectiveSchedule == HabitScheduleType.daily &&
-                    _goalKind == HabitGoalKind.build
-                ? _dailyTargetCount
-                : 1,
+        dailyTargetCount: effectiveTarget,
+        targetUnit: effectiveUnit,
         timeOfDay: _timeOfDay,
         createdAt: dateOnly(DateTime.now()),
         reminderHour: _reminder?.hour,
@@ -448,27 +503,121 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
                   ),
                   if (_goalKind == HabitGoalKind.build) ...[
                     const SizedBox(height: 16),
-                    Row(
+                    Text(
+                      s.goalUnitLabel,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        Expanded(
-                          child: Text(
-                            s.dailyTarget,
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
+                        ('check', s.unitCheck),
+                        ('times', s.unitTimes),
+                        ('pages', s.unitPages),
+                        ('minutes', s.unitMinutes),
+                        ('glasses', s.unitGlasses),
+                        ('km', s.unitKm),
+                        ('custom', s.unitCustom),
+                      ].map((item) {
+                        final (key, label) = item;
+                        final selected = _selectedUnitKey == key;
+                        return ChoiceChip(
+                          label: Text(label),
+                          selected: selected,
+                          selectedColor:
+                              palette.tealAccent.withValues(alpha: 0.25),
+                          onSelected: (_) {
+                            setState(() {
+                              _selectedUnitKey = key;
+                              if (key == 'check') {
+                                _dailyTargetCount = 1;
+                              } else {
+                                final currentVal = int.tryParse(
+                                      _dailyTargetController.text.trim(),
+                                    ) ??
+                                    10;
+                                _dailyTargetCount =
+                                    currentVal < 2 ? 10 : currentVal;
+                                _dailyTargetController.text =
+                                    '$_dailyTargetCount';
+                              }
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    if (_selectedUnitKey == 'custom') ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _customUnitController,
+                        style: TextStyle(color: palette.textPrimary),
+                        decoration: InputDecoration(
+                          hintText: s.customUnitHint,
+                          hintStyle: TextStyle(
+                            color: palette.textMuted,
+                            fontSize: 13,
+                          ),
+                          isDense: true,
+                          filled: true,
+                          fillColor: palette.scaffoldBg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
                           ),
                         ),
-                        _StepperControl(
-                          value: _dailyTargetCount,
-                          min: 1,
-                          max: 20,
-                          onChanged: (v) =>
-                              setState(() => _dailyTargetCount = v),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
+                    if (_selectedUnitKey != 'check') ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              s.targetValueLabel,
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 130,
+                            child: TextField(
+                              controller: _dailyTargetController,
+                              keyboardType: TextInputType.number,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              onChanged: (v) {
+                                final n = int.tryParse(v.trim());
+                                if (n != null && n > 0) {
+                                  _dailyTargetCount = n;
+                                }
+                              },
+                              decoration: InputDecoration(
+                                hintText: s.targetValueHint,
+                                isDense: true,
+                                filled: true,
+                                fillColor: palette.scaffoldBg,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ],
               ),

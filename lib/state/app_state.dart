@@ -117,12 +117,7 @@ class AppState extends ChangeNotifier {
     if (raw != null && raw.isNotEmpty) {
       try {
         _applyJsonMap(jsonDecode(raw) as Map<String, dynamic>);
-      } catch (_) {
-        _seedInitialHabits();
-      }
-    } else {
-      _seedInitialHabits();
-      await _persist();
+      } catch (_) {}
     }
 
     await _maybeAutoBackup(prefs);
@@ -692,6 +687,16 @@ class AppState extends ChangeNotifier {
     return prev;
   }
 
+  /// Adds [delta] to a habit's progress for [date], strictly clamped so it
+  /// can never exceed `habit.dailyTargetCount`. Returns the previous raw value.
+  Future<int> addHabitProgress(Habit habit, DateTime date, int delta) async {
+    final prev = rawLogForDate(habit.id, date);
+    final current = prev > 0 ? prev : 0;
+    final next = (current + delta).clamp(0, habit.dailyTargetCount);
+    await setRawLogValue(habit.id, date, next);
+    return prev;
+  }
+
   String noteForDate(String habitId, DateTime date) {
     return _notes[habitId]?[formatDateKey(date)] ?? '';
   }
@@ -1135,187 +1140,5 @@ class AppState extends ChangeNotifier {
     _focusSessions.add(session);
     notifyListeners();
     await _persist();
-  }
-
-  // --- Sample Starter Data ---
-
-  Future<void> resetWithSampleData() async {
-    _habits.clear();
-    _logs.clear();
-    _notes.clear();
-    _subtaskLogs.clear();
-    _todos.clear();
-    _focusSessions.clear();
-    _seedInitialHabits();
-    notifyListeners();
-    await _persist();
-  }
-
-  void _seedInitialHabits() {
-    final today = dateOnly(DateTime.now());
-    final started = today.subtract(const Duration(days: 24));
-
-    _habits.addAll([
-      Habit(
-        id: 'sample_wake_early',
-        title: isAr ? 'الاستيقاظ مبكراً' : 'Wake up early',
-        iconKey: 'sun',
-        colorValue: 0xFFF6C36B,
-        goalKind: HabitGoalKind.build,
-        scheduleType: HabitScheduleType.daily,
-        weekdays: const [1, 2, 3, 4, 5, 6, 7],
-        targetPerPeriod: 7,
-        dailyTargetCount: 1,
-        timeOfDay: TimeOfDayGroup.morning,
-        createdAt: started,
-        reminderHour: 6,
-        reminderMinute: 0,
-        order: 0,
-        subtasks: isAr
-            ? const ['ترتيب السرير', 'شرب كوب ماء', 'تعرض لضوء الشمس']
-            : const ['Make bed', 'Drink water', 'Morning sunlight'],
-      ),
-      Habit(
-        id: 'sample_quran',
-        title: isAr ? 'أذكار الصباح والورد اليومي' : 'Morning Adhkar & Reading',
-        iconKey: 'mosque',
-        colorValue: 0xFF00C9A7,
-        goalKind: HabitGoalKind.build,
-        scheduleType: HabitScheduleType.daily,
-        weekdays: const [1, 2, 3, 4, 5, 6, 7],
-        targetPerPeriod: 7,
-        dailyTargetCount: 1,
-        timeOfDay: TimeOfDayGroup.morning,
-        createdAt: started,
-        reminderHour: 7,
-        reminderMinute: 0,
-        order: 1,
-      ),
-      Habit(
-        id: 'sample_water',
-        title: isAr ? 'شرب ٨ أكواب ماء' : 'Drink 8 glasses of water',
-        iconKey: 'water',
-        colorValue: 0xFF4ADEDE,
-        goalKind: HabitGoalKind.build,
-        scheduleType: HabitScheduleType.daily,
-        weekdays: const [1, 2, 3, 4, 5, 6, 7],
-        targetPerPeriod: 7,
-        dailyTargetCount: 8,
-        timeOfDay: TimeOfDayGroup.anytime,
-        createdAt: started,
-        order: 2,
-      ),
-      Habit(
-        id: 'sample_gym',
-        title: isAr ? 'الذهاب إلى الجيم' : 'Gym workout',
-        iconKey: 'fitness',
-        colorValue: 0xFFFF7A59,
-        goalKind: HabitGoalKind.build,
-        scheduleType: HabitScheduleType.weekly,
-        weekdays: const [1, 2, 3, 4, 5, 6, 7],
-        targetPerPeriod: 4,
-        dailyTargetCount: 1,
-        timeOfDay: TimeOfDayGroup.afternoon,
-        createdAt: started,
-        reminderHour: 17,
-        reminderMinute: 30,
-        order: 3,
-      ),
-      Habit(
-        id: 'sample_journal',
-        title: isAr ? 'كتابة اليوميات والتأمل' : 'Journaling & Reflection',
-        iconKey: 'journal',
-        colorValue: 0xFF38A5FF,
-        goalKind: HabitGoalKind.build,
-        scheduleType: HabitScheduleType.daily,
-        weekdays: const [1, 2, 3, 4, 5, 6, 7],
-        targetPerPeriod: 7,
-        dailyTargetCount: 1,
-        timeOfDay: TimeOfDayGroup.evening,
-        createdAt: started,
-        reminderHour: 21,
-        reminderMinute: 30,
-        order: 4,
-      ),
-      Habit(
-        id: 'sample_no_junk',
-        title: isAr ? 'التوقف عن الوجبات السريعة' : 'No junk food',
-        iconKey: 'no_food',
-        colorValue: 0xFFF28AB2,
-        goalKind: HabitGoalKind.quit,
-        scheduleType: HabitScheduleType.daily,
-        weekdays: const [1, 2, 3, 4, 5, 6, 7],
-        targetPerPeriod: 7,
-        dailyTargetCount: 1,
-        timeOfDay: TimeOfDayGroup.anytime,
-        createdAt: started,
-        order: 5,
-        dailySavedMoney: 85.0,
-        dailySavedMinutes: 25,
-      ),
-    ]);
-
-    for (var dayOffset = 24; dayOffset >= 1; dayOffset--) {
-      final d = today.subtract(Duration(days: dayOffset));
-      final key = formatDateKey(d);
-      if (dayOffset != 19 && dayOffset != 11) {
-        _logs.putIfAbsent('sample_wake_early', () => {})[key] = 1;
-      }
-      if (dayOffset == 11) {
-        _logs.putIfAbsent('sample_wake_early', () => {})[key] = kSkippedLogValue;
-      }
-      if (dayOffset != 15 && dayOffset != 11) {
-        _logs.putIfAbsent('sample_quran', () => {})[key] = 1;
-      }
-      if (dayOffset != 19 && dayOffset != 14 && dayOffset != 8) {
-        _logs.putIfAbsent('sample_water', () => {})[key] = 8;
-      }
-      if (dayOffset % 2 == 0 || dayOffset % 3 == 0) {
-        _logs.putIfAbsent('sample_gym', () => {})[key] = 1;
-      }
-      if (dayOffset != 20 && dayOffset != 11 && dayOffset != 6) {
-        _logs.putIfAbsent('sample_journal', () => {})[key] = 1;
-      }
-      if (dayOffset != 18 && dayOffset != 11) {
-        _logs.putIfAbsent('sample_no_junk', () => {})[key] = 1;
-      }
-    }
-
-    final todayKey = formatDateKey(today);
-    _logs.putIfAbsent('sample_wake_early', () => {})[todayKey] = 1;
-    _logs.putIfAbsent('sample_quran', () => {})[todayKey] = 1;
-    _logs.putIfAbsent('sample_water', () => {})[todayKey] = 4;
-
-    _todos.addAll([
-      TodoTask(
-        id: 'todo_1',
-        title: isAr ? 'مراجعة خطة الأسبوع' : 'Review weekly plan',
-        dueDate: today,
-        priority: TodoPriority.high,
-      ),
-      TodoTask(
-        id: 'todo_2',
-        title: isAr ? 'شراء فواكه ومكسرات صحية' : 'Buy healthy snacks',
-        dueDate: today,
-        priority: TodoPriority.medium,
-      ),
-      TodoTask(
-        id: 'todo_3',
-        title: isAr ? 'ترتيب المكتب' : 'Organize desk',
-        dueDate: today,
-        priority: TodoPriority.low,
-        completed: true,
-      ),
-    ]);
-
-    _focusSessions.add(
-      FocusSession(
-        id: 'focus_seed_1',
-        label: isAr ? 'جلسة مذاكرة مركزة' : 'Deep study session',
-        durationMinutes: 25,
-        completedAt: today,
-        linkedHabitId: 'sample_journal',
-      ),
-    );
   }
 }

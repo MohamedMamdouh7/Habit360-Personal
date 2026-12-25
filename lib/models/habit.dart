@@ -74,6 +74,7 @@ class Habit {
     this.subtasks = const [],
     this.dailySavedMoney = 0.0,
     this.dailySavedMinutes = 0,
+    this.targetUnit = '',
   });
 
   final String id;
@@ -89,8 +90,11 @@ class Habit {
   /// For weekly (e.g. 5x/week) or monthly (e.g. 2x/month).
   final int targetPerPeriod;
 
-  /// For daily check-off (1) or daily counter (e.g. 8 glasses of water).
+  /// For daily check-off (1) or daily target (e.g. 1000 times, 20 pages, 8 glasses).
   final int dailyTargetCount;
+
+  /// Unit label for [dailyTargetCount] (e.g. 'times', 'pages', 'minutes', or custom).
+  final String targetUnit;
 
   final TimeOfDayGroup timeOfDay;
   final DateTime createdAt;
@@ -134,6 +138,7 @@ class Habit {
     List<int>? weekdays,
     int? targetPerPeriod,
     int? dailyTargetCount,
+    String? targetUnit,
     TimeOfDayGroup? timeOfDay,
     DateTime? createdAt,
     int? reminderHour,
@@ -156,6 +161,7 @@ class Habit {
       weekdays: weekdays ?? this.weekdays,
       targetPerPeriod: targetPerPeriod ?? this.targetPerPeriod,
       dailyTargetCount: dailyTargetCount ?? this.dailyTargetCount,
+      targetUnit: targetUnit ?? this.targetUnit,
       timeOfDay: timeOfDay ?? this.timeOfDay,
       createdAt: createdAt ?? this.createdAt,
       reminderHour: clearReminder ? null : (reminderHour ?? this.reminderHour),
@@ -180,6 +186,7 @@ class Habit {
         'weekdays': weekdays,
         'targetPerPeriod': targetPerPeriod,
         'dailyTargetCount': dailyTargetCount,
+        'targetUnit': targetUnit,
         'timeOfDay': timeOfDay.name,
         'createdAt': formatDateKey(createdAt),
         'reminderHour': reminderHour,
@@ -222,6 +229,7 @@ class Habit {
           : parsedWeekdays,
       targetPerPeriod: (json['targetPerPeriod'] as num?)?.toInt() ?? 3,
       dailyTargetCount: (json['dailyTargetCount'] as num?)?.toInt() ?? 1,
+      targetUnit: json['targetUnit'] as String? ?? '',
       timeOfDay: TimeOfDayGroup.values.firstWhere(
         (e) => e.name == json['timeOfDay'],
         orElse: () => TimeOfDayGroup.anytime,

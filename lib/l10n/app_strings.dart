@@ -346,6 +346,36 @@ class AppStrings {
   String get zenMode => t('Full screen', 'وضع التركيز الكامل');
   String get exitZenMode => t('Exit', 'خروج');
 
+  // Flexible Goal Units & Incremental Progress Dialog
+  String get goalUnitLabel => t('Goal unit', 'نوع / وحدة الهدف');
+  String get unitCheck => t('Simple check', 'إنجاز بسيط ✓');
+  String get unitTimes => t('Times', 'مرات');
+  String get unitPages => t('Pages', 'صفحات');
+  String get unitMinutes => t('Minutes', 'دقائق');
+  String get unitGlasses => t('Glasses', 'أكواب');
+  String get unitKm => t('km', 'كم');
+  String get unitCustom => t('Custom', 'مخصص');
+  String get customUnitHint =>
+      t('e.g., tasbeeh, chapters, sets...', 'مثال: تسبيحة، آية، جزء، مجموعة...');
+  String get targetValueLabel => t('Target amount', 'العدد المطلوب');
+  String get targetValueHint => t('e.g., 1000', 'مثال: 1000');
+  String get logProgressTitle => t('Log progress', 'تسجيل الإنجاز');
+  String get howMuchDonePrompt =>
+      t('How much did you complete now?', 'كم أنجزت الآن؟');
+  String remainingLabel(int left, String unit) => unit.isEmpty
+      ? t('Remaining: $left', 'المتبقي: $left')
+      : t('Remaining: $left $unit', 'المتبقي: $left $unit');
+  String completedOfTarget(int done, int target, String unit) => unit.isEmpty
+      ? '$done / $target'
+      : '$done / $target $unit';
+  String get completeRemainingBtn => t('Complete remaining', 'إكمال المتبقي');
+  String get resetTodayBtn => t('Reset today', 'تصفير اليوم');
+  String enterValidNumber(int max) => t(
+        'Enter a number between 1 and $max',
+        'أدخل رقماً بين 1 و $max',
+      );
+  String get addProgressBtn => t('Add', 'إضافة');
+
   String themeName(AppThemeMode mode) {
     return switch (mode) {
       AppThemeMode.darkBlue => t('Dark Blue', 'أزرق داكن'),

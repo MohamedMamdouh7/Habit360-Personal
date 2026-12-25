@@ -188,8 +188,11 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
                         final messenger = ScaffoldMessenger.of(context);
                         Navigator.of(context).pop();
                         if (snapshot != null) {
+                          messenger.clearSnackBars();
                           messenger.showSnackBar(
                             SnackBar(
+                              duration: const Duration(seconds: 3),
+                              persist: false,
                               content: Text(s.habitDeleted),
                               action: SnackBarAction(
                                 label: s.undo,

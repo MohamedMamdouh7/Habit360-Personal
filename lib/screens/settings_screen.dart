@@ -798,59 +798,6 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   onTap: () => _showCopyPasteChoice(context),
                 ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
-                ListTile(
-                  leading: Icon(
-                    Icons.auto_fix_high_rounded,
-                    color: palette.warning,
-                  ),
-                  title: Text(
-                    s.loadSampleData,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: Text(
-                    s.loadSampleDataDesc,
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 12.5,
-                    ),
-                  ),
-                  onTap: () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        backgroundColor: palette.cardBg,
-                        title: Text(
-                          s.loadSampleData,
-                          style: TextStyle(color: palette.textPrimary),
-                        ),
-                        content: Text(
-                          s.t(
-                            'Replace current habits with sample starter habits?',
-                            'هل تريد استبدال العادات الحالية بعادات تجريبية؟',
-                          ),
-                          style: TextStyle(color: palette.textSecondary),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.of(ctx).pop(false),
-                            child: Text(s.cancel),
-                          ),
-                          FilledButton(
-                            onPressed: () => Navigator.of(ctx).pop(true),
-                            child: Text(s.confirm),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (ok == true) {
-                      await state.resetWithSampleData();
-                    }
-                  },
-                ),
               ],
             ),
           ),
