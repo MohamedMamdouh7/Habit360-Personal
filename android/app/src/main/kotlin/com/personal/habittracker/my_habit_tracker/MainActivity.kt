@@ -54,31 +54,42 @@ class MainActivity : FlutterFragmentActivity() {
                 val prefs = getSharedPreferences("do7a_sync_prefs", Context.MODE_PRIVATE)
                 when (call.method) {
                     "pickSafFolder" -> {
-                        pendingFolderResult = result
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                            addFlags(
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
-                            )
+                        try {
+                            pendingFolderResult = result
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                addFlags(
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                                )
+                            }
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, pickFolderRequestCode)
+                        } catch (_: Exception) {
+                            pendingFolderResult = null
+                            result.success(null)
                         }
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, pickFolderRequestCode)
                     }
 
                     "getSafFolderName" -> {
-                        val uriStr = prefs.getString("saf_folder_uri", null)
-                        if (uriStr.isNullOrBlank()) {
+                        try {
+                            val uriStr = prefs.getString("saf_folder_uri", null)
+                            if (uriStr.isNullOrBlank()) {
+                                result.success(null)
+                            } else {
+                                val doc = DocumentFile.fromTreeUri(this, Uri.parse(uriStr))
+                                result.success(doc?.name ?: "Do7aHubSync")
+                            }
+                        } catch (_: Exception) {
                             result.success(null)
-                        } else {
-                            val doc = DocumentFile.fromTreeUri(this, Uri.parse(uriStr))
-                            result.success(doc?.name ?: "Do7aHubSync")
                         }
                     }
 
                     "clearSafFolder" -> {
-                        prefs.edit().remove("saf_folder_uri").apply()
+                        try {
+                            prefs.edit().remove("saf_folder_uri").apply()
+                        } catch (_: Exception) {}
                         result.success(null)
                     }
 
@@ -122,35 +133,39 @@ class MainActivity : FlutterFragmentActivity() {
                     }
 
                     "enqueueCloudSync" -> {
-                        val fileName = call.argument<String>("fileName") ?: "habits360_summary.json"
-                        val content = call.argument<String>("content") ?: ""
-                        val hash = call.argument<String>("hash") ?: ""
-                        val accessToken = call.argument<String>("accessToken") ?: ""
-                        val useAppDataFolder = call.argument<Boolean>("useAppDataFolder") ?: false
+                        try {
+                            val fileName = call.argument<String>("fileName") ?: "habits360_summary.json"
+                            val content = call.argument<String>("content") ?: ""
+                            val hash = call.argument<String>("hash") ?: ""
+                            val accessToken = call.argument<String>("accessToken") ?: ""
+                            val useAppDataFolder = call.argument<Boolean>("useAppDataFolder") ?: false
 
-                        val constraints = Constraints.Builder()
-                            .setRequiredNetworkType(NetworkType.CONNECTED)
-                            .build()
+                            val constraints = Constraints.Builder()
+                                .setRequiredNetworkType(NetworkType.CONNECTED)
+                                .build()
 
-                        val request = OneTimeWorkRequestBuilder<Do7aHubSyncWorker>()
-                            .setConstraints(constraints)
-                            .setInputData(
-                                workDataOf(
-                                    "fileName" to fileName,
-                                    "content" to content,
-                                    "hash" to hash,
-                                    "accessToken" to accessToken,
-                                    "useAppDataFolder" to useAppDataFolder
+                            val request = OneTimeWorkRequestBuilder<Do7aHubSyncWorker>()
+                                .setConstraints(constraints)
+                                .setInputData(
+                                    workDataOf(
+                                        "fileName" to fileName,
+                                        "content" to content,
+                                        "hash" to hash,
+                                        "accessToken" to accessToken,
+                                        "useAppDataFolder" to useAppDataFolder
+                                    )
                                 )
-                            )
-                            .build()
+                                .build()
 
-                        WorkManager.getInstance(this).enqueueUniqueWork(
-                            "do7a_hub_summary_sync",
-                            ExistingWorkPolicy.REPLACE,
-                            request
-                        )
-                        result.success(true)
+                            WorkManager.getInstance(this).enqueueUniqueWork(
+                                "do7a_hub_summary_sync",
+                                ExistingWorkPolicy.REPLACE,
+                                request
+                            )
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
                     }
 
                     else -> result.notImplemented()

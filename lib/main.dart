@@ -8,7 +8,9 @@ import 'theme/app_theme.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final state = AppState();
-  await state.load();
+  try {
+    await state.load();
+  } catch (_) {}
   runApp(HabitTrackerApp(state: state));
 }
 
