@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_habit_tracker/data/do7a_sync_service.dart';
 import 'package:my_habit_tracker/main.dart';
 import 'package:my_habit_tracker/models/habit.dart';
 import 'package:my_habit_tracker/state/app_state.dart';
@@ -15,6 +17,21 @@ void main() {
         .setMockMethodCallHandler(
       const MethodChannel('com.personal.habittracker/widget'),
       (call) async => null,
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('com.personal.habittracker/do7a_sync'),
+      (call) async {
+        switch (call.method) {
+          case 'getSafFolderName':
+            return 'Do7aHubSync';
+          case 'writeLocalSummary':
+          case 'enqueueCloudSync':
+            return true;
+          default:
+            return null;
+        }
+      },
     );
   });
 
@@ -162,5 +179,70 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('إضافة عادات تجريبية'), findsNothing);
     expect(find.text('السماء المرصعة بالنجوم'), findsOneWidget);
+  });
+
+  test(
+      'Do7aSummary matches exact JSON contract and SHA-256 hash ignores updatedAt',
+      () async {
+    final s1 = Do7aSummary.build(
+      date: '2026-12-26',
+      totalHabits: 5,
+      doneToday: 3,
+      skippedToday: 1,
+      completionPct: 60,
+      bestStreak: 12,
+      now: DateTime.utc(2026, 12, 26, 4, 0, 0),
+    );
+    final s2 = Do7aSummary.build(
+      date: '2026-12-26',
+      totalHabits: 5,
+      doneToday: 3,
+      skippedToday: 1,
+      completionPct: 60,
+      bestStreak: 12,
+      now: DateTime.utc(2026, 12, 26, 10, 30, 0),
+    );
+    final sChanged = Do7aSummary.build(
+      date: '2026-12-26',
+      totalHabits: 5,
+      doneToday: 4,
+      skippedToday: 1,
+      completionPct: 80,
+      bestStreak: 12,
+      now: DateTime.utc(2026, 12, 26, 10, 30, 0),
+    );
+
+    final json = s1.toJson();
+    expect(
+      json.keys.toList(),
+      [
+        'schemaVersion',
+        'app',
+        'updatedAt',
+        'hash',
+        'date',
+        'totalHabits',
+        'doneToday',
+        'skippedToday',
+        'completionPct',
+        'bestStreak',
+      ],
+    );
+    expect(json['schemaVersion'], 1);
+    expect(json['app'], 'habits360');
+    expect(s1.hash, hasLength(64));
+    expect(s1.hash, equals(s2.hash));
+    expect(s1.hash, isNot(equals(sChanged.hash)));
+
+    // AppState skips writing when hash matches last synced hash
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final state = AppState();
+    await state.load();
+    await state.refreshDo7aFolderName();
+    final first = await state.syncToDo7aHub();
+    expect(first.status, Do7aSyncStatus.synced);
+    final second = await state.syncToDo7aHub();
+    expect(second.status, Do7aSyncStatus.skippedUnchanged);
   });
 }

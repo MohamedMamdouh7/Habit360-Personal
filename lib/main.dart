@@ -40,11 +40,13 @@ class _HabitTrackerAppState extends State<HabitTrackerApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
-    if (lifecycleState == AppLifecycleState.paused &&
-        widget.state.hasPinLock &&
-        widget.state.autoLockOnBackground) {
-      if (mounted && _unlocked) {
-        setState(() => _unlocked = false);
+    if (lifecycleState == AppLifecycleState.paused) {
+      // Hash-gated one-way summary push (0 KB if unchanged, WorkManager queues Drive if online)
+      widget.state.syncToDo7aHub();
+      if (widget.state.hasPinLock && widget.state.autoLockOnBackground) {
+        if (mounted && _unlocked) {
+          setState(() => _unlocked = false);
+        }
       }
     }
   }

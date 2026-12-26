@@ -376,6 +376,36 @@ class AppStrings {
       );
   String get addProgressBtn => t('Add', 'إضافة');
 
+  // Do7a Hub Sync
+  String get do7aSectionTitle => t('Do7a Hub Sync', 'الربط مع Do7a Hub');
+  String get do7aLocalFolder =>
+      t('Local SAF folder (Do7aHubSync)', 'المجلد المحلي (Do7aHubSync)');
+  String get do7aPickFolder => t('Pick folder', 'اختيار مجلد');
+  String get do7aChangeFolder => t('Change folder', 'تغيير المجلد');
+  String get do7aNoFolder => t('No folder selected', 'لم يتم اختيار مجلد');
+  String get do7aCloudSync =>
+      t('Google Drive auto-sync', 'مزامنة تلقائية مع Google Drive');
+  String get do7aCloudSyncDesc => t(
+        'Uploads habits360_summary.json on exit via WorkManager when online & changed',
+        'يرفع الملف عبر WorkManager عند الخروج بشرط توفر إنترنت وتغير الـ hash',
+      );
+  String get do7aUseAppData =>
+      t('Use Drive appDataFolder', 'استخدام مجلد appDataFolder');
+  String get do7aTokenLabel =>
+      t('Drive OAuth Token (optional)', 'رمز Google Drive OAuth (اختياري)');
+  String get do7aTokenHint =>
+      t('Paste access token for background Drive upload', 'الصق رمز OAuth للرفع السحابي التلقائي');
+  String get do7aSyncNow => t('Sync now', 'مزامنة الآن');
+  String get do7aShareSummary =>
+      t('Share habits360_summary.json', 'مشاركة habits360_summary.json');
+  String get do7aCopySummary =>
+      t('Copy JSON summary', 'نسخ ملخص JSON');
+  String get do7aLastSyncNever => t('Never synced yet', 'لم تتم المزامنة بعد');
+  String do7aLastSyncAt(String iso) =>
+      t('Last sync: ${iso.split("T").first}', 'آخر مزامنة: ${iso.split("T").first}');
+  String get do7aSummaryCopied =>
+      t('habits360_summary.json copied!', 'تم نسخ habits360_summary.json!');
+
   String themeName(AppThemeMode mode) {
     return switch (mode) {
       AppThemeMode.darkBlue => t('Dark Blue', 'أزرق داكن'),

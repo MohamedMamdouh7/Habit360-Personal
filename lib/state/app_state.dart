@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../data/do7a_sync_service.dart';
 import '../data/home_widget_service.dart';
 import '../data/notification_service.dart';
 import '../models/habit.dart';
@@ -48,6 +49,15 @@ class AppState extends ChangeNotifier {
   int _monthlyFreezeLimit = 3;
   String? _lastAutoBackupIso;
 
+  // Do7a Hub One-Way Summary Push
+  String? _do7aSafFolderName;
+  bool _do7aCloudEnabled = false;
+  bool _do7aUseAppDataFolder = false;
+  String _do7aDriveToken = '';
+  String? _do7aLastHash;
+  String? _do7aLastSyncIso;
+  String _do7aLastStatus = '';
+
   DateTime _selectedDate = dateOnly(DateTime.now());
   TimeOfDayGroup? _selectedTimeFilter;
   bool _loaded = false;
@@ -93,6 +103,13 @@ class AppState extends ChangeNotifier {
   bool get freezeQuotaEnabled => _freezeQuotaEnabled;
   int get monthlyFreezeLimit => _monthlyFreezeLimit;
   String? get lastAutoBackupIso => _lastAutoBackupIso;
+  String? get do7aSafFolderName => _do7aSafFolderName;
+  bool get do7aCloudEnabled => _do7aCloudEnabled;
+  bool get do7aUseAppDataFolder => _do7aUseAppDataFolder;
+  String get do7aDriveToken => _do7aDriveToken;
+  String? get do7aLastHash => _do7aLastHash;
+  String? get do7aLastSyncIso => _do7aLastSyncIso;
+  String get do7aLastStatus => _do7aLastStatus;
   DateTime get selectedDate => _selectedDate;
   TimeOfDayGroup? get selectedTimeFilter => _selectedTimeFilter;
   bool get isLoaded => _loaded;
@@ -122,6 +139,7 @@ class AppState extends ChangeNotifier {
 
     await _maybeAutoBackup(prefs);
     _syncHomeWidget();
+    refreshDo7aFolderName();
     _loaded = true;
     notifyListeners();
   }
@@ -200,6 +218,12 @@ class AppState extends ChangeNotifier {
           'autoLockOnBackground': _autoLockOnBackground,
           'freezeQuotaEnabled': _freezeQuotaEnabled,
           'monthlyFreezeLimit': _monthlyFreezeLimit,
+          'do7aCloudEnabled': _do7aCloudEnabled,
+          'do7aUseAppDataFolder': _do7aUseAppDataFolder,
+          'do7aDriveToken': _do7aDriveToken,
+          'do7aLastHash': _do7aLastHash,
+          'do7aLastSyncIso': _do7aLastSyncIso,
+          'do7aLastStatus': _do7aLastStatus,
         },
         'habits': _habits.map((h) => h.toJson()).toList(),
         'logs': _logs,
@@ -240,6 +264,13 @@ class AppState extends ChangeNotifier {
       _freezeQuotaEnabled = settings['freezeQuotaEnabled'] as bool? ?? false;
       _monthlyFreezeLimit =
           (settings['monthlyFreezeLimit'] as num?)?.toInt() ?? 3;
+      _do7aCloudEnabled = settings['do7aCloudEnabled'] as bool? ?? false;
+      _do7aUseAppDataFolder =
+          settings['do7aUseAppDataFolder'] as bool? ?? false;
+      _do7aDriveToken = settings['do7aDriveToken'] as String? ?? '';
+      _do7aLastHash = settings['do7aLastHash'] as String?;
+      _do7aLastSyncIso = settings['do7aLastSyncIso'] as String?;
+      _do7aLastStatus = settings['do7aLastStatus'] as String? ?? '';
     }
 
     _habits.clear();
@@ -1140,5 +1171,148 @@ class AppState extends ChangeNotifier {
     _focusSessions.add(session);
     notifyListeners();
     await _persist();
+  }
+
+  // --- Do7a Hub One-Way Summary Push ---
+
+  Do7aSummary buildDo7aSummary({DateTime? now}) {
+    final ts = now ?? DateTime.now();
+    final today = dateOnly(ts);
+    final todayHabits = habitsForDate(today);
+    final total = todayHabits.length;
+    final done = todayHabits.where((h) => isCompletedOnDate(h, today)).length;
+    final skipped = todayHabits.where((h) => isSkippedOnDate(h, today)).length;
+    final denom = total - skipped;
+    final pct = denom <= 0
+        ? (skipped > 0 ? 100 : 0)
+        : ((done / denom) * 100).round().clamp(0, 100);
+
+    return Do7aSummary.build(
+      date: formatDateKey(today),
+      totalHabits: total,
+      doneToday: done,
+      skippedToday: skipped,
+      completionPct: pct,
+      bestStreak: bestOverallStreak,
+      now: ts,
+    );
+  }
+
+  Future<void> refreshDo7aFolderName() async {
+    _do7aSafFolderName = await Do7aSyncService.getSafFolderName();
+    notifyListeners();
+  }
+
+  Future<String?> pickDo7aSafFolder() async {
+    final name = await Do7aSyncService.pickSafFolder();
+    if (name != null) {
+      _do7aSafFolderName = name;
+      notifyListeners();
+      await syncToDo7aHub(force: true);
+    }
+    return name;
+  }
+
+  Future<void> clearDo7aSafFolder() async {
+    await Do7aSyncService.clearSafFolder();
+    _do7aSafFolderName = null;
+    notifyListeners();
+  }
+
+  Future<void> setDo7aCloudEnabled(bool value) async {
+    _do7aCloudEnabled = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDo7aUseAppDataFolder(bool value) async {
+    _do7aUseAppDataFolder = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDo7aDriveToken(String token) async {
+    _do7aDriveToken = token.trim();
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Smart hash-gated one-way summary push (0 KB written/uploaded when unchanged).
+  Future<Do7aSyncResult> syncToDo7aHub({bool force = false}) async {
+    final summary = buildDo7aSummary();
+    if (!force && summary.hash == _do7aLastHash) {
+      _do7aLastStatus = isAr
+          ? 'بدون تغيير (0 KB — تم التخطي)'
+          : 'Unchanged (0 KB — skipped)';
+      notifyListeners();
+      return Do7aSyncResult(
+        status: Do7aSyncStatus.skippedUnchanged,
+        hash: summary.hash,
+      );
+    }
+
+    final jsonContent = summary.toPrettyJson();
+    var localOk = false;
+    var cloudQueued = false;
+
+    if (_do7aSafFolderName != null && _do7aSafFolderName!.isNotEmpty) {
+      localOk = await Do7aSyncService.writeLocalSummary(jsonContent);
+    }
+
+    if (_do7aCloudEnabled && _do7aDriveToken.isNotEmpty) {
+      cloudQueued = await Do7aSyncService.enqueueCloudSync(
+        jsonContent: jsonContent,
+        hash: summary.hash,
+        accessToken: _do7aDriveToken,
+        useAppDataFolder: _do7aUseAppDataFolder,
+      );
+    }
+
+    if (localOk || cloudQueued) {
+      _do7aLastHash = summary.hash;
+      _do7aLastSyncIso = summary.updatedAt;
+      final parts = <String>[
+        if (localOk) (isAr ? 'محلي SAF ✓' : 'Local SAF ✓'),
+        if (cloudQueued) (isAr ? 'Drive بالخلفية ✓' : 'Drive queued ✓'),
+      ];
+      _do7aLastStatus = parts.join(' · ');
+      notifyListeners();
+      await _persist();
+      return Do7aSyncResult(
+        status: Do7aSyncStatus.synced,
+        localWritten: localOk,
+        cloudQueued: cloudQueued,
+        hash: summary.hash,
+      );
+    }
+
+    if (_do7aSafFolderName == null && !_do7aCloudEnabled) {
+      _do7aLastStatus = isAr
+          ? 'اختر مجلد Do7aHubSync أولاً'
+          : 'Pick Do7aHubSync folder first';
+      notifyListeners();
+      return Do7aSyncResult(
+        status: Do7aSyncStatus.missingFolder,
+        hash: summary.hash,
+      );
+    }
+
+    if (_do7aCloudEnabled && _do7aDriveToken.isEmpty && !localOk) {
+      _do7aLastStatus = isAr
+          ? 'أضف رمز Drive OAuth للرفع السحابي'
+          : 'Add Drive OAuth token for cloud upload';
+      notifyListeners();
+      return Do7aSyncResult(
+        status: Do7aSyncStatus.missingDriveToken,
+        hash: summary.hash,
+      );
+    }
+
+    _do7aLastStatus = isAr ? 'تعذّرت المزامنة' : 'Sync failed';
+    notifyListeners();
+    return Do7aSyncResult(
+      status: Do7aSyncStatus.error,
+      hash: summary.hash,
+    );
   }
 }

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../data/do7a_sync_service.dart';
 import '../data/habit_icons.dart';
 import '../l10n/app_strings.dart';
 import '../state/app_state.dart';
@@ -801,9 +802,299 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 18),
+
+          // --- Do7a Hub One-Way Summary Push ---
+          _SectionLabel(s.do7aSectionTitle),
+          Material(
+            color: palette.cardBg,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                // Status summary header
+                ListTile(
+                  leading: Icon(
+                    Icons.sync_rounded,
+                    color: state.do7aLastHash != null
+                        ? palette.tealAccent
+                        : palette.textMuted,
+                  ),
+                  title: Text(
+                    state.do7aLastSyncIso != null
+                        ? s.do7aLastSyncAt(state.do7aLastSyncIso!)
+                        : s.do7aLastSyncNever,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    [
+                      if (state.do7aLastStatus.isNotEmpty) state.do7aLastStatus,
+                      if (state.do7aLastHash != null &&
+                          state.do7aLastHash!.length >= 8)
+                        'SHA-256: ${state.do7aLastHash!.substring(0, 8)}…',
+                    ].join(' · '),
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                  trailing: FilledButton.tonal(
+                    onPressed: () async {
+                      final res = await state.syncToDo7aHub();
+                      if (context.mounted) {
+                        final msg = switch (res.status) {
+                          Do7aSyncStatus.skippedUnchanged =>
+                            state.do7aLastStatus,
+                          Do7aSyncStatus.synced => state.do7aLastStatus,
+                          Do7aSyncStatus.missingFolder => state.do7aLastStatus,
+                          Do7aSyncStatus.missingDriveToken =>
+                            state.do7aLastStatus,
+                          _ => state.do7aLastStatus,
+                        };
+                        ScaffoldMessenger.of(context)
+                          ..clearSnackBars()
+                          ..showSnackBar(
+                            SnackBar(
+                              duration: const Duration(seconds: 3),
+                              persist: false,
+                              content: Text(msg),
+                            ),
+                          );
+                      }
+                    },
+                    child: Text(s.do7aSyncNow),
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                // Local SAF folder picker
+                ListTile(
+                  leading: Icon(
+                    Icons.create_new_folder_outlined,
+                    color: palette.tealAccent,
+                  ),
+                  title: Text(
+                    s.do7aLocalFolder,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    state.do7aSafFolderName ?? s.do7aNoFolder,
+                    style: TextStyle(
+                      color: state.do7aSafFolderName != null
+                          ? palette.tealAccent
+                          : palette.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      await state.pickDo7aSafFolder();
+                    },
+                    child: Text(
+                      state.do7aSafFolderName == null
+                          ? s.do7aPickFolder
+                          : s.do7aChangeFolder,
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                // Google Drive WorkManager auto-sync
+                SwitchListTile.adaptive(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                  value: state.do7aCloudEnabled,
+                  activeThumbColor: palette.primaryAccent,
+                  onChanged: state.setDo7aCloudEnabled,
+                  secondary: Icon(
+                    Icons.cloud_upload_outlined,
+                    color: palette.primaryAccent,
+                  ),
+                  title: Text(
+                    s.do7aCloudSync,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    s.do7aCloudSyncDesc,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                if (state.do7aCloudEnabled) ...[
+                  SwitchListTile.adaptive(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 14),
+                    value: state.do7aUseAppDataFolder,
+                    activeThumbColor: palette.tealAccent,
+                    onChanged: state.setDo7aUseAppDataFolder,
+                    title: Text(
+                      s.do7aUseAppData,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  ListTile(
+                    leading: Icon(
+                      Icons.key_outlined,
+                      color: state.do7aDriveToken.isNotEmpty
+                          ? palette.tealAccent
+                          : palette.textMuted,
+                    ),
+                    title: Text(
+                      s.do7aTokenLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      state.do7aDriveToken.isNotEmpty
+                          ? '••••••••${state.do7aDriveToken.length >= 4 ? state.do7aDriveToken.substring(state.do7aDriveToken.length - 4) : ""}'
+                          : s.do7aTokenHint,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    onTap: () => _showDriveTokenDialog(context),
+                  ),
+                ],
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                // Share / Copy habits360_summary.json
+                ListTile(
+                  leading: Icon(
+                    Icons.share_outlined,
+                    color: palette.warning,
+                  ),
+                  title: Text(
+                    s.do7aShareSummary,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  trailing: IconButton(
+                    tooltip: s.do7aCopySummary,
+                    icon: Icon(Icons.copy_rounded, color: palette.textSecondary),
+                    onPressed: () async {
+                      final json = state.buildDo7aSummary().toPrettyJson();
+                      await Clipboard.setData(ClipboardData(text: json));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context)
+                          ..clearSnackBars()
+                          ..showSnackBar(
+                            SnackBar(
+                              duration: const Duration(seconds: 3),
+                              persist: false,
+                              content: Text(s.do7aSummaryCopied),
+                            ),
+                          );
+                      }
+                    },
+                  ),
+                  onTap: () => _shareDo7aSummaryFile(context),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _showDriveTokenDialog(BuildContext context) async {
+    final palette = context.palette;
+    final s = AppStrings.of(context);
+    final controller = TextEditingController(text: state.do7aDriveToken);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: palette.cardBg,
+        title: Text(
+          s.do7aTokenLabel,
+          style: TextStyle(color: palette.textPrimary, fontSize: 16),
+        ),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontFamily: 'monospace',
+            fontSize: 12,
+          ),
+          decoration: InputDecoration(
+            hintText: s.do7aTokenHint,
+            hintStyle: TextStyle(color: palette.textMuted),
+            filled: true,
+            fillColor: palette.scaffoldBg,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.save),
+          ),
+        ],
+      ),
+    );
+    if (saved == true) {
+      await state.setDo7aDriveToken(controller.text);
+    }
+    controller.dispose();
+  }
+
+  Future<void> _shareDo7aSummaryFile(BuildContext context) async {
+    final s = AppStrings.of(context);
+    final jsonText = state.buildDo7aSummary().toPrettyJson();
+    if (kIsWeb) {
+      await Clipboard.setData(ClipboardData(text: jsonText));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 3),
+              persist: false,
+              content: Text(s.do7aSummaryCopied),
+            ),
+          );
+      }
+      return;
+    }
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/${Do7aSummary.fileName}');
+      await file.writeAsString(jsonText);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/json')],
+          subject: Do7aSummary.fileName,
+        ),
+      );
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: jsonText));
+    }
   }
 
   Future<void> _exportCsvFile(BuildContext context) async {
