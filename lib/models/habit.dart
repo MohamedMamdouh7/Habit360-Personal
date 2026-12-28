@@ -4,10 +4,33 @@ import 'package:material_ui/material_ui.dart';
 const int kSkippedLogValue = -2;
 const int kSlippedLogValue = -1;
 
+/// Built-in category keys for grouping and filtering habits & todos.
+const List<String> kHabitCategories = [
+  'spiritual',
+  'health',
+  'work',
+  'study',
+  'home',
+  'finance',
+];
+
+/// Built-in quit-habit slip trigger keys.
+const List<String> kSlipTriggerKeys = [
+  'boredom',
+  'stress',
+  'lateNight',
+  'social',
+  'fatigue',
+  'other',
+];
+
+/// Built-in bottom nav tab IDs.
+const List<String> kAllNavTabIds = ['today', 'habits', 'stats', 'settings'];
+
 /// Whether the user is building a positive habit or breaking/quitting a bad one.
 enum HabitGoalKind { build, quit }
 
-/// Scheduling modes matching Habit360.
+/// Scheduling modes matching Habit360 + custom interval repeats.
 enum HabitScheduleType {
   /// Occurs on specific weekdays (default: all 7 days).
   daily,
@@ -17,6 +40,35 @@ enum HabitScheduleType {
 
   /// Target N completions per month (e.g. Guitar 2x/month).
   monthly,
+
+  /// Repeats every N days, weeks, or months (e.g. water plants every 2 days / every 2 months).
+  interval,
+}
+
+/// Unit for [HabitScheduleType.interval].
+enum IntervalUnit { days, weeks, months }
+
+/// Anchor mode for [HabitScheduleType.interval].
+enum IntervalAnchor {
+  /// Fixed cadence calculated from `createdAt` (startDate + k * interval).
+  startDate,
+
+  /// Adaptive cadence calculated from the last completion date (great for watering plants / maintenance).
+  lastCompleted,
+}
+
+/// Recurrence mode for To-Do tasks.
+enum TodoRecurrenceType { none, daily, weekly, monthly, interval }
+
+/// Font size scale preference.
+enum AppFontScale { small, medium, large }
+
+extension AppFontScaleFactor on AppFontScale {
+  double get factor => switch (this) {
+        AppFontScale.small => 0.92,
+        AppFontScale.medium => 1.0,
+        AppFontScale.large => 1.12,
+      };
 }
 
 /// Grouping by time of day.
@@ -45,6 +97,25 @@ DateTime parseDateKey(String key) {
   );
 }
 
+/// Adds [value] units of [unit] to [base] safely (clamping month end day).
+DateTime addInterval(DateTime base, int value, IntervalUnit unit) {
+  final d = dateOnly(base);
+  final step = value < 1 ? 1 : value;
+  switch (unit) {
+    case IntervalUnit.days:
+      return d.add(Duration(days: step));
+    case IntervalUnit.weeks:
+      return d.add(Duration(days: step * 7));
+    case IntervalUnit.months:
+      final totalMonths = (d.year * 12 + (d.month - 1)) + step;
+      final year = totalMonths ~/ 12;
+      final month = (totalMonths % 12) + 1;
+      final maxDay = DateUtils.getDaysInMonth(year, month);
+      final day = d.day > maxDay ? maxDay : d.day;
+      return DateTime(year, month, day);
+  }
+}
+
 /// Returns the start of the week containing [date] using [firstDayOfWeek]
 /// (ISO weekday: 6 = Saturday, 7 = Sunday, 1 = Monday).
 DateTime startOfWeek(DateTime date, {int firstDayOfWeek = DateTime.saturday}) {
@@ -68,13 +139,25 @@ class Habit {
     required this.createdAt,
     this.reminderHour,
     this.reminderMinute,
+    this.extraReminders = const [],
+    this.smartNudgeEnabled = false,
     this.archived = false,
+    this.paused = false,
+    this.endDate,
     this.order = 0,
     this.note = '',
     this.subtasks = const [],
     this.dailySavedMoney = 0.0,
     this.dailySavedMinutes = 0,
     this.targetUnit = '',
+    this.intervalValue = 2,
+    this.intervalUnit = IntervalUnit.days,
+    this.intervalAnchor = IntervalAnchor.startDate,
+    this.category = '',
+    this.quickIncrements = const [],
+    this.snoozedDates = const [],
+    this.snoozedToDates = const [],
+    this.cardGradient = false,
   });
 
   final String id;
@@ -90,19 +173,53 @@ class Habit {
   /// For weekly (e.g. 5x/week) or monthly (e.g. 2x/month).
   final int targetPerPeriod;
 
-  /// For daily check-off (1) or daily target (e.g. 1000 times, 20 pages, 8 glasses).
+  /// For daily/interval check-off (1) or target (e.g. 1000 times, 20 pages, 8 glasses).
   final int dailyTargetCount;
 
   /// Unit label for [dailyTargetCount] (e.g. 'times', 'pages', 'minutes', or custom).
   final String targetUnit;
 
+  /// Interval settings used when [scheduleType] == [HabitScheduleType.interval].
+  final int intervalValue;
+  final IntervalUnit intervalUnit;
+  final IntervalAnchor intervalAnchor;
+
   final TimeOfDayGroup timeOfDay;
   final DateTime createdAt;
   final int? reminderHour;
   final int? reminderMinute;
+
+  /// Additional reminder times stored as `"HH:mm"`.
+  final List<String> extraReminders;
+
+  /// Smart nudge 2 hours before logical day ends if not completed.
+  final bool smartNudgeEnabled;
+
   final bool archived;
+
+  /// Temporarily paused without breaking streaks.
+  final bool paused;
+
+  /// Optional challenge end date; auto-archives once passed.
+  final DateTime? endDate;
+
   final int order;
   final String note;
+
+  /// Optional category key from [kHabitCategories] or custom label.
+  final String category;
+
+  /// Optional custom quick-increment steps (e.g. [1, 10, 100]).
+  final List<int> quickIncrements;
+
+  /// Date keys (`YYYY-MM-DD`) snoozed forward to the next day.
+  final List<String> snoozedDates;
+
+  /// Date keys (`YYYY-MM-DD`) that received a snoozed habit from the prior day.
+  final List<String> snoozedToDates;
+
+  /// Subtle tinted card gradient styling.
+  final bool cardGradient;
 
   /// Optional ordered sub-steps for habit stacking / routine checklist.
   final List<String> subtasks;
@@ -118,13 +235,63 @@ class Habit {
   bool get isEveryDay =>
       scheduleType == HabitScheduleType.daily && weekdays.length == 7;
 
+  bool get isInterval => scheduleType == HabitScheduleType.interval;
+
+  bool get isQuantified =>
+      goalKind == HabitGoalKind.build && dailyTargetCount > 1;
+
+  /// Returns all configured reminder `(hour, minute)` pairs deduplicated.
+  List<(int, int)> get allReminders {
+    final seen = <String>{};
+    final out = <(int, int)>[];
+    if (hasReminder) {
+      final k = '$reminderHour:$reminderMinute';
+      seen.add(k);
+      out.add((reminderHour!, reminderMinute!));
+    }
+    for (final raw in extraReminders) {
+      final parts = raw.split(':');
+      if (parts.length != 2) continue;
+      final h = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+        continue;
+      }
+      final k = '$h:$m';
+      if (seen.add(k)) out.add((h, m));
+    }
+    return out;
+  }
+
+  /// Checks if fixed-start interval matches [date].
+  bool isFixedIntervalDueOn(DateTime date) {
+    final d = dateOnly(date);
+    final start = dateOnly(createdAt);
+    if (d.isBefore(start)) return false;
+    final step = intervalValue < 1 ? 1 : intervalValue;
+    switch (intervalUnit) {
+      case IntervalUnit.days:
+        return d.difference(start).inDays % step == 0;
+      case IntervalUnit.weeks:
+        return d.difference(start).inDays % (step * 7) == 0;
+      case IntervalUnit.months:
+        final monthsDiff = (d.year - start.year) * 12 + (d.month - start.month);
+        if (monthsDiff < 0 || monthsDiff % step != 0) return false;
+        final maxDay = DateUtils.getDaysInMonth(d.year, d.month);
+        final targetDay = start.day > maxDay ? maxDay : start.day;
+        return d.day == targetDay;
+    }
+  }
+
   bool isScheduledOn(DateTime date) {
     final d = dateOnly(date);
     if (d.isBefore(dateOnly(createdAt))) return false;
+    if (endDate != null && d.isAfter(dateOnly(endDate!))) return false;
     return switch (scheduleType) {
       HabitScheduleType.daily => weekdays.contains(d.weekday),
       HabitScheduleType.weekly => true,
       HabitScheduleType.monthly => true,
+      HabitScheduleType.interval => isFixedIntervalDueOn(d),
     };
   }
 
@@ -139,14 +306,27 @@ class Habit {
     int? targetPerPeriod,
     int? dailyTargetCount,
     String? targetUnit,
+    int? intervalValue,
+    IntervalUnit? intervalUnit,
+    IntervalAnchor? intervalAnchor,
     TimeOfDayGroup? timeOfDay,
     DateTime? createdAt,
     int? reminderHour,
     int? reminderMinute,
     bool clearReminder = false,
+    List<String>? extraReminders,
+    bool? smartNudgeEnabled,
     bool? archived,
+    bool? paused,
+    DateTime? endDate,
+    bool clearEndDate = false,
     int? order,
     String? note,
+    String? category,
+    List<int>? quickIncrements,
+    List<String>? snoozedDates,
+    List<String>? snoozedToDates,
+    bool? cardGradient,
     List<String>? subtasks,
     double? dailySavedMoney,
     int? dailySavedMinutes,
@@ -162,14 +342,26 @@ class Habit {
       targetPerPeriod: targetPerPeriod ?? this.targetPerPeriod,
       dailyTargetCount: dailyTargetCount ?? this.dailyTargetCount,
       targetUnit: targetUnit ?? this.targetUnit,
+      intervalValue: intervalValue ?? this.intervalValue,
+      intervalUnit: intervalUnit ?? this.intervalUnit,
+      intervalAnchor: intervalAnchor ?? this.intervalAnchor,
       timeOfDay: timeOfDay ?? this.timeOfDay,
       createdAt: createdAt ?? this.createdAt,
       reminderHour: clearReminder ? null : (reminderHour ?? this.reminderHour),
       reminderMinute:
           clearReminder ? null : (reminderMinute ?? this.reminderMinute),
+      extraReminders: extraReminders ?? this.extraReminders,
+      smartNudgeEnabled: smartNudgeEnabled ?? this.smartNudgeEnabled,
       archived: archived ?? this.archived,
+      paused: paused ?? this.paused,
+      endDate: clearEndDate ? null : (endDate ?? this.endDate),
       order: order ?? this.order,
       note: note ?? this.note,
+      category: category ?? this.category,
+      quickIncrements: quickIncrements ?? this.quickIncrements,
+      snoozedDates: snoozedDates ?? this.snoozedDates,
+      snoozedToDates: snoozedToDates ?? this.snoozedToDates,
+      cardGradient: cardGradient ?? this.cardGradient,
       subtasks: subtasks ?? this.subtasks,
       dailySavedMoney: dailySavedMoney ?? this.dailySavedMoney,
       dailySavedMinutes: dailySavedMinutes ?? this.dailySavedMinutes,
@@ -187,13 +379,25 @@ class Habit {
         'targetPerPeriod': targetPerPeriod,
         'dailyTargetCount': dailyTargetCount,
         'targetUnit': targetUnit,
+        'intervalValue': intervalValue,
+        'intervalUnit': intervalUnit.name,
+        'intervalAnchor': intervalAnchor.name,
         'timeOfDay': timeOfDay.name,
         'createdAt': formatDateKey(createdAt),
         'reminderHour': reminderHour,
         'reminderMinute': reminderMinute,
+        'extraReminders': extraReminders,
+        'smartNudgeEnabled': smartNudgeEnabled,
         'archived': archived,
+        'paused': paused,
+        'endDate': endDate != null ? formatDateKey(endDate!) : null,
         'order': order,
         'note': note,
+        'category': category,
+        'quickIncrements': quickIncrements,
+        'snoozedDates': snoozedDates,
+        'snoozedToDates': snoozedToDates,
+        'cardGradient': cardGradient,
         'subtasks': subtasks,
         'dailySavedMoney': dailySavedMoney,
         'dailySavedMinutes': dailySavedMinutes,
@@ -208,6 +412,26 @@ class Habit {
     final subtasksRaw = json['subtasks'];
     final parsedSubtasks = subtasksRaw is List
         ? subtasksRaw.map((e) => e.toString()).where((s) => s.isNotEmpty).toList()
+        : const <String>[];
+
+    final extraRemRaw = json['extraReminders'];
+    final parsedExtraRem = extraRemRaw is List
+        ? extraRemRaw.map((e) => e.toString()).where((s) => s.contains(':')).toList()
+        : const <String>[];
+
+    final quickRaw = json['quickIncrements'];
+    final parsedQuick = quickRaw is List
+        ? quickRaw.map((e) => (e as num).toInt()).where((n) => n > 0).toList()
+        : const <int>[];
+
+    final snoozedRaw = json['snoozedDates'];
+    final parsedSnoozed = snoozedRaw is List
+        ? snoozedRaw.map((e) => e.toString()).toList()
+        : const <String>[];
+
+    final snoozedToRaw = json['snoozedToDates'];
+    final parsedSnoozedTo = snoozedToRaw is List
+        ? snoozedToRaw.map((e) => e.toString()).toList()
         : const <String>[];
 
     return Habit(
@@ -230,6 +454,15 @@ class Habit {
       targetPerPeriod: (json['targetPerPeriod'] as num?)?.toInt() ?? 3,
       dailyTargetCount: (json['dailyTargetCount'] as num?)?.toInt() ?? 1,
       targetUnit: json['targetUnit'] as String? ?? '',
+      intervalValue: ((json['intervalValue'] as num?)?.toInt() ?? 2).clamp(1, 365),
+      intervalUnit: IntervalUnit.values.firstWhere(
+        (e) => e.name == json['intervalUnit'],
+        orElse: () => IntervalUnit.days,
+      ),
+      intervalAnchor: IntervalAnchor.values.firstWhere(
+        (e) => e.name == json['intervalAnchor'],
+        orElse: () => IntervalAnchor.startDate,
+      ),
       timeOfDay: TimeOfDayGroup.values.firstWhere(
         (e) => e.name == json['timeOfDay'],
         orElse: () => TimeOfDayGroup.anytime,
@@ -239,9 +472,20 @@ class Habit {
           : dateOnly(DateTime.now()),
       reminderHour: (json['reminderHour'] as num?)?.toInt(),
       reminderMinute: (json['reminderMinute'] as num?)?.toInt(),
+      extraReminders: parsedExtraRem,
+      smartNudgeEnabled: json['smartNudgeEnabled'] as bool? ?? false,
       archived: json['archived'] as bool? ?? false,
+      paused: json['paused'] as bool? ?? false,
+      endDate: json['endDate'] is String && (json['endDate'] as String).isNotEmpty
+          ? parseDateKey(json['endDate'] as String)
+          : null,
       order: (json['order'] as num?)?.toInt() ?? 0,
       note: json['note'] as String? ?? '',
+      category: json['category'] as String? ?? '',
+      quickIncrements: parsedQuick,
+      snoozedDates: parsedSnoozed,
+      snoozedToDates: parsedSnoozedTo,
+      cardGradient: json['cardGradient'] as bool? ?? false,
       subtasks: parsedSubtasks,
       dailySavedMoney: (json['dailySavedMoney'] as num?)?.toDouble() ?? 0.0,
       dailySavedMinutes: (json['dailySavedMinutes'] as num?)?.toInt() ?? 0,
@@ -249,7 +493,7 @@ class Habit {
   }
 }
 
-/// One-time To-Do task inspired by Habit360.
+/// To-Do task supporting recurrence, subtasks, reminder time, and category.
 class TodoTask {
   const TodoTask({
     required this.id,
@@ -259,6 +503,14 @@ class TodoTask {
     this.completed = false,
     this.note = '',
     this.createdAt,
+    this.recurrence = TodoRecurrenceType.none,
+    this.intervalValue = 2,
+    this.intervalUnit = IntervalUnit.days,
+    this.subtasks = const [],
+    this.completedSubtasks = const [],
+    this.reminderHour,
+    this.reminderMinute,
+    this.category = '',
   });
 
   final String id;
@@ -268,6 +520,28 @@ class TodoTask {
   final bool completed;
   final String note;
   final DateTime? createdAt;
+  final TodoRecurrenceType recurrence;
+  final int intervalValue;
+  final IntervalUnit intervalUnit;
+  final List<String> subtasks;
+  final List<int> completedSubtasks;
+  final int? reminderHour;
+  final int? reminderMinute;
+  final String category;
+
+  bool get hasReminder => reminderHour != null && reminderMinute != null;
+
+  DateTime? nextOccurrenceAfter(DateTime from) {
+    final base = dateOnly(from);
+    return switch (recurrence) {
+      TodoRecurrenceType.none => null,
+      TodoRecurrenceType.daily => base.add(const Duration(days: 1)),
+      TodoRecurrenceType.weekly => base.add(const Duration(days: 7)),
+      TodoRecurrenceType.monthly => addInterval(base, 1, IntervalUnit.months),
+      TodoRecurrenceType.interval =>
+        addInterval(base, intervalValue, intervalUnit),
+    };
+  }
 
   TodoTask copyWith({
     String? id,
@@ -276,6 +550,15 @@ class TodoTask {
     TodoPriority? priority,
     bool? completed,
     String? note,
+    TodoRecurrenceType? recurrence,
+    int? intervalValue,
+    IntervalUnit? intervalUnit,
+    List<String>? subtasks,
+    List<int>? completedSubtasks,
+    int? reminderHour,
+    int? reminderMinute,
+    bool clearReminder = false,
+    String? category,
   }) {
     return TodoTask(
       id: id ?? this.id,
@@ -285,6 +568,15 @@ class TodoTask {
       completed: completed ?? this.completed,
       note: note ?? this.note,
       createdAt: createdAt,
+      recurrence: recurrence ?? this.recurrence,
+      intervalValue: intervalValue ?? this.intervalValue,
+      intervalUnit: intervalUnit ?? this.intervalUnit,
+      subtasks: subtasks ?? this.subtasks,
+      completedSubtasks: completedSubtasks ?? this.completedSubtasks,
+      reminderHour: clearReminder ? null : (reminderHour ?? this.reminderHour),
+      reminderMinute:
+          clearReminder ? null : (reminderMinute ?? this.reminderMinute),
+      category: category ?? this.category,
     );
   }
 
@@ -295,9 +587,19 @@ class TodoTask {
         'priority': priority.name,
         'completed': completed,
         'note': note,
+        'recurrence': recurrence.name,
+        'intervalValue': intervalValue,
+        'intervalUnit': intervalUnit.name,
+        'subtasks': subtasks,
+        'completedSubtasks': completedSubtasks,
+        'reminderHour': reminderHour,
+        'reminderMinute': reminderMinute,
+        'category': category,
       };
 
   factory TodoTask.fromJson(Map<String, dynamic> json) {
+    final subRaw = json['subtasks'];
+    final doneSubRaw = json['completedSubtasks'];
     return TodoTask(
       id: json['id'] as String? ??
           't_${DateTime.now().microsecondsSinceEpoch}',
@@ -311,6 +613,24 @@ class TodoTask {
       ),
       completed: json['completed'] as bool? ?? false,
       note: json['note'] as String? ?? '',
+      recurrence: TodoRecurrenceType.values.firstWhere(
+        (e) => e.name == json['recurrence'],
+        orElse: () => TodoRecurrenceType.none,
+      ),
+      intervalValue: ((json['intervalValue'] as num?)?.toInt() ?? 2).clamp(1, 365),
+      intervalUnit: IntervalUnit.values.firstWhere(
+        (e) => e.name == json['intervalUnit'],
+        orElse: () => IntervalUnit.days,
+      ),
+      subtasks: subRaw is List
+          ? subRaw.map((e) => e.toString()).where((s) => s.isNotEmpty).toList()
+          : const [],
+      completedSubtasks: doneSubRaw is List
+          ? doneSubRaw.map((e) => (e as num).toInt()).toList()
+          : const [],
+      reminderHour: (json['reminderHour'] as num?)?.toInt(),
+      reminderMinute: (json['reminderMinute'] as num?)?.toInt(),
+      category: json['category'] as String? ?? '',
     );
   }
 }
@@ -353,6 +673,84 @@ class FocusSession {
   }
 }
 
+/// Recently deleted habit or todo stored in Trash for up to 30 days.
+class TrashItem {
+  const TrashItem({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.deletedAt,
+    required this.payload,
+    this.logs = const {},
+    this.notes = const {},
+    this.subtaskLogs = const {},
+    this.slipTriggers = const {},
+  });
+
+  final String id;
+  /// `'habit'` or `'todo'`.
+  final String kind;
+  final String title;
+  final DateTime deletedAt;
+  final Map<String, dynamic> payload;
+  final Map<String, int> logs;
+  final Map<String, String> notes;
+  final Map<String, List<int>> subtaskLogs;
+  final Map<String, String> slipTriggers;
+
+  int daysRemaining(DateTime now) {
+    final elapsed = now.difference(deletedAt).inDays;
+    return (30 - elapsed).clamp(0, 30);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kind': kind,
+        'title': title,
+        'deletedAt': deletedAt.toIso8601String(),
+        'payload': payload,
+        'logs': logs,
+        'notes': notes,
+        'subtaskLogs': subtaskLogs,
+        'slipTriggers': slipTriggers,
+      };
+
+  factory TrashItem.fromJson(Map<String, dynamic> json) {
+    final logsRaw = json['logs'];
+    final notesRaw = json['notes'];
+    final subRaw = json['subtaskLogs'];
+    final trigRaw = json['slipTriggers'];
+    return TrashItem(
+      id: json['id'] as String? ?? 'tr_${DateTime.now().microsecondsSinceEpoch}',
+      kind: json['kind'] as String? ?? 'habit',
+      title: json['title'] as String? ?? '',
+      deletedAt: json['deletedAt'] is String
+          ? (DateTime.tryParse(json['deletedAt'] as String) ?? DateTime.now())
+          : DateTime.now(),
+      payload: json['payload'] is Map
+          ? Map<String, dynamic>.from(json['payload'] as Map)
+          : const {},
+      logs: logsRaw is Map
+          ? logsRaw.map((k, v) => MapEntry(k.toString(), (v as num).toInt()))
+          : const {},
+      notes: notesRaw is Map
+          ? notesRaw.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
+      subtaskLogs: subRaw is Map
+          ? subRaw.map((k, v) => MapEntry(
+                k.toString(),
+                v is List
+                    ? v.map((e) => (e as num).toInt()).toList()
+                    : const <int>[],
+              ))
+          : const {},
+      slipTriggers: trigRaw is Map
+          ? trigRaw.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
+    );
+  }
+}
+
 /// Summary statistics for an individual habit.
 class HabitStats {
   const HabitStats({
@@ -362,6 +760,11 @@ class HabitStats {
     required this.totalCompletions,
     required this.skippedDays,
     required this.completionRate,
+    this.habitScore = 0,
+    this.bestWeekday,
+    this.weakestWeekday,
+    this.nextDueDate,
+    this.overdueDays = 0,
   });
 
   final int daysSinceStarted;
@@ -372,6 +775,21 @@ class HabitStats {
 
   /// Value in range [0.0, 1.0].
   final double completionRate;
+
+  /// Exponentially weighted habit strength score (0..100).
+  final int habitScore;
+
+  /// ISO weekday (1..7) with highest completion ratio.
+  final int? bestWeekday;
+
+  /// ISO weekday (1..7) with lowest completion ratio.
+  final int? weakestWeekday;
+
+  /// Next scheduled due date (for interval habits).
+  final DateTime? nextDueDate;
+
+  /// Days overdue (for interval habits using adaptive/lastCompleted anchor).
+  final int overdueDays;
 }
 
 /// Day completion status for calendars and week strips.

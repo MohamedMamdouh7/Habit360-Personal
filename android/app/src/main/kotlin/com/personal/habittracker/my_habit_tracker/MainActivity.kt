@@ -28,24 +28,54 @@ class MainActivity : FlutterFragmentActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, widgetChannel)
             .setMethodCallHandler { call, result ->
-                if (call.method == "updateWidget") {
-                    val prefs = getSharedPreferences("habit_widget_prefs", Context.MODE_PRIVATE)
-                    prefs.edit()
-                        .putString("title", call.argument<String>("title") ?: "عاداتي اليوم")
-                        .putString("subtitle", call.argument<String>("subtitle") ?: "0 / 0")
-                        .putInt("doneCount", call.argument<Int>("doneCount") ?: 0)
-                        .putInt("totalCount", call.argument<Int>("totalCount") ?: 0)
-                        .putString("pending", call.argument<String>("pending") ?: "")
-                        .apply()
+                val prefs = getSharedPreferences("habit_widget_prefs", Context.MODE_PRIVATE)
+                when (call.method) {
+                    "updateWidget" -> {
+                        try {
+                            prefs.edit()
+                                .putString("title", call.argument<String>("title") ?: "عاداتي اليوم")
+                                .putString("subtitle", call.argument<String>("subtitle") ?: "0 / 0")
+                                .putInt("doneCount", call.argument<Int>("doneCount") ?: 0)
+                                .putInt("totalCount", call.argument<Int>("totalCount") ?: 0)
+                                .putString("pending", call.argument<String>("pending") ?: "")
+                                .putString("topHabitId", call.argument<String>("topHabitId") ?: "")
+                                .putString("topHabitTitle", call.argument<String>("topHabitTitle") ?: "")
+                                .apply()
 
-                    val manager = AppWidgetManager.getInstance(this)
-                    val ids = manager.getAppWidgetIds(
-                        ComponentName(this, HabitWidgetProvider::class.java)
-                    )
-                    HabitWidgetProvider.updateAll(this, manager, ids)
-                    result.success(null)
-                } else {
-                    result.notImplemented()
+                            val manager = AppWidgetManager.getInstance(this)
+                            val ids = manager.getAppWidgetIds(
+                                ComponentName(this, HabitWidgetProvider::class.java)
+                            )
+                            HabitWidgetProvider.updateAll(this, manager, ids)
+                        } catch (_: Exception) {}
+                        result.success(null)
+                    }
+
+                    "consumePendingWidgetCompletions" -> {
+                        try {
+                            val raw = prefs.getString("completedQueue", "") ?: ""
+                            if (raw.isNotEmpty()) {
+                                prefs.edit().remove("completedQueue").apply()
+                                result.success(raw.split(",").filter { it.isNotBlank() })
+                            } else {
+                                result.success(emptyList<String>())
+                            }
+                        } catch (_: Exception) {
+                            result.success(emptyList<String>())
+                        }
+                    }
+
+                    "consumeLaunchRoute" -> {
+                        val route = intent?.getStringExtra("launch_route")
+                        if (!route.isNullOrBlank()) {
+                            intent?.removeExtra("launch_route")
+                            result.success(route)
+                        } else {
+                            result.success(null)
+                        }
+                    }
+
+                    else -> result.notImplemented()
                 }
             }
 

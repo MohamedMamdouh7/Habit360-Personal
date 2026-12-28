@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_habit">عادة جديدة</string>
+    <string name="shortcut_focus">مؤقت تركيز</string>
+    <string name="shortcut_todos">قائمة المهام</string>
+</resources>

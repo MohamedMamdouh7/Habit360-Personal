@@ -1,12 +1,13 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import '../l10n/app_strings.dart';
+import '../l10n/app_strings_v2.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 
-/// Habit360-inspired To-Do list with High/Medium/Low priority badges,
-/// completed strikethrough section, and Undo delete.
+/// Habit360-inspired To-Do list supporting priority badges, recurrence
+/// (daily/weekly/monthly/interval), subtasks checklist, task reminders,
+/// category chips, overdue section, and Undo delete (moves to 30-day Trash).
 class TodosScreen extends StatefulWidget {
   const TodosScreen({super.key, required this.state});
 
@@ -21,7 +22,15 @@ class _TodosScreenState extends State<TodosScreen> {
     final palette = context.palette;
     final s = AppStrings.of(context);
     final controller = TextEditingController();
+    final subController = TextEditingController();
     var priority = TodoPriority.medium;
+    var dueDate = widget.state.selectedDate;
+    var recurrence = TodoRecurrenceType.none;
+    var intervalValue = 2;
+    var intervalUnit = IntervalUnit.days;
+    TimeOfDay? reminder;
+    var category = '';
+    final subtasks = <String>[];
 
     final added = await showModalBottomSheet<bool>(
       context: context,
@@ -33,7 +42,7 @@ class _TodosScreenState extends State<TodosScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            return Padding(
+            return SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(
                 18,
                 18,
@@ -68,7 +77,52 @@ class _TodosScreenState extends State<TodosScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
+                  // Due date & reminder row
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: dueDate,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime(2035),
+                            );
+                            if (picked != null) {
+                              setModalState(() => dueDate = dateOnly(picked));
+                            }
+                          },
+                          icon: const Icon(Icons.event_rounded, size: 17),
+                          label: Text(s.formatDateShort(dueDate)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: ctx,
+                              initialTime:
+                                  reminder ?? const TimeOfDay(hour: 9, minute: 0),
+                            );
+                            if (picked != null) {
+                              setModalState(() => reminder = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.alarm_rounded, size: 17),
+                          label: Text(
+                            reminder != null
+                                ? s.formatTime(reminder!.hour, reminder!.minute)
+                                : s.todoReminderLabel,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Text(
                     s.priorityLabel,
                     style: TextStyle(
@@ -77,7 +131,7 @@ class _TodosScreenState extends State<TodosScreen> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       _PriorityChoice(
@@ -102,6 +156,159 @@ class _TodosScreenState extends State<TodosScreen> {
                         selected: priority == TodoPriority.high,
                         onTap: () =>
                             setModalState(() => priority = TodoPriority.high),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    s.recurrenceLabel,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      (TodoRecurrenceType.none, s.recurrenceNone),
+                      (TodoRecurrenceType.daily, s.daily),
+                      (TodoRecurrenceType.weekly, s.weekly),
+                      (TodoRecurrenceType.monthly, s.monthly),
+                      (TodoRecurrenceType.interval, s.intervalLabel),
+                    ].map((item) {
+                      final (rec, label) = item;
+                      return ChoiceChip(
+                        label: Text(label),
+                        selected: recurrence == rec,
+                        onSelected: (_) =>
+                            setModalState(() => recurrence = rec),
+                      );
+                    }).toList(),
+                  ),
+                  if (recurrence == TodoRecurrenceType.interval) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        IconButton.filledTonal(
+                          onPressed: intervalValue > 1
+                              ? () => setModalState(() => intervalValue--)
+                              : null,
+                          icon: const Icon(Icons.remove_rounded, size: 17),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Text(
+                            '$intervalValue',
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                        IconButton.filledTonal(
+                          onPressed: () => setModalState(() => intervalValue++),
+                          icon: const Icon(Icons.add_rounded, size: 17),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            children: [
+                              (IntervalUnit.days, s.intervalDays),
+                              (IntervalUnit.weeks, s.intervalWeeks),
+                              (IntervalUnit.months, s.intervalMonths),
+                            ].map((u) {
+                              return ChoiceChip(
+                                label: Text(u.$2),
+                                selected: intervalUnit == u.$1,
+                                onSelected: (_) =>
+                                    setModalState(() => intervalUnit = u.$1),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Text(
+                    s.categoryLabel,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: ['', ...kHabitCategories].map((c) {
+                      return ChoiceChip(
+                        label: Text(s.categoryName(c)),
+                        selected: category == c,
+                        onSelected: (_) => setModalState(() => category = c),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    s.todoSubtasksLabel,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ...subtasks.asMap().entries.map((e) => Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '• ${e.value}',
+                              style: TextStyle(color: palette.textPrimary),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            onPressed: () =>
+                                setModalState(() => subtasks.removeAt(e.key)),
+                          ),
+                        ],
+                      )),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: subController,
+                          style: TextStyle(color: palette.textPrimary, fontSize: 13.5),
+                          decoration: InputDecoration(
+                            hintText: s.addSubtaskHint,
+                            isDense: true,
+                            filled: true,
+                            fillColor: palette.scaffoldBg,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filledTonal(
+                        onPressed: () {
+                          final text = subController.text.trim();
+                          if (text.isEmpty) return;
+                          setModalState(() {
+                            subtasks.add(text);
+                            subController.clear();
+                          });
+                        },
+                        icon: const Icon(Icons.add_rounded),
                       ),
                     ],
                   ),
@@ -142,12 +349,20 @@ class _TodosScreenState extends State<TodosScreen> {
         TodoTask(
           id: 'todo_${DateTime.now().microsecondsSinceEpoch}',
           title: controller.text.trim(),
-          dueDate: widget.state.selectedDate,
+          dueDate: dueDate,
           priority: priority,
+          recurrence: recurrence,
+          intervalValue: intervalValue,
+          intervalUnit: intervalUnit,
+          subtasks: subtasks,
+          reminderHour: reminder?.hour,
+          reminderMinute: reminder?.minute,
+          category: category,
         ),
       );
     }
     controller.dispose();
+    subController.dispose();
   }
 
   @override
@@ -158,7 +373,11 @@ class _TodosScreenState extends State<TodosScreen> {
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
-        final pending = widget.state.pendingTodos;
+        final today = widget.state.logicalToday();
+        final overdue = widget.state.overdueTodos;
+        final pending = widget.state.pendingTodos
+            .where((t) => !dateOnly(t.dueDate).isBefore(today))
+            .toList();
         final done = widget.state.completedTodos;
 
         return Scaffold(
@@ -179,7 +398,7 @@ class _TodosScreenState extends State<TodosScreen> {
               ),
             ],
           ),
-          body: (pending.isEmpty && done.isEmpty)
+          body: (overdue.isEmpty && pending.isEmpty && done.isEmpty)
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(32),
@@ -196,6 +415,24 @@ class _TodosScreenState extends State<TodosScreen> {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
                   children: [
+                    if (overdue.isNotEmpty) ...[
+                      Text(
+                        s.overdueSectionTitle.toUpperCase(),
+                        style: TextStyle(
+                          color: palette.danger,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ...overdue.map((t) => _TodoCard(
+                            task: t,
+                            state: widget.state,
+                            isOverdue: true,
+                          )),
+                      const SizedBox(height: 10),
+                    ],
                     if (pending.isNotEmpty) ...[
                       Text(
                         s.pendingTasks.toUpperCase(),
@@ -244,10 +481,15 @@ class _TodosScreenState extends State<TodosScreen> {
 }
 
 class _TodoCard extends StatelessWidget {
-  const _TodoCard({required this.task, required this.state});
+  const _TodoCard({
+    required this.task,
+    required this.state,
+    this.isOverdue = false,
+  });
 
   final TodoTask task;
   final AppState state;
+  final bool isOverdue;
 
   @override
   Widget build(BuildContext context) {
@@ -259,124 +501,214 @@ class _TodoCard extends StatelessWidget {
       TodoPriority.low => (palette.tealAccent, s.priorityLow),
     };
 
+    final recText = switch (task.recurrence) {
+      TodoRecurrenceType.none => '',
+      TodoRecurrenceType.daily => s.daily,
+      TodoRecurrenceType.weekly => s.weekly,
+      TodoRecurrenceType.monthly => s.monthly,
+      TodoRecurrenceType.interval =>
+        s.intervalSummary(task.intervalValue, task.intervalUnit),
+    };
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: palette.cardBg,
         borderRadius: BorderRadius.circular(16),
+        border: isOverdue
+            ? Border.all(color: palette.danger.withValues(alpha: 0.40))
+            : null,
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GestureDetector(
-            onTap: () {
-              HapticFeedback.lightImpact();
-              state.toggleTodo(task.id);
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: task.completed ? palette.tealAccent : Colors.transparent,
-                border: Border.all(
-                  color: task.completed
-                      ? palette.tealAccent
-                      : palette.textMuted.withValues(alpha: 0.7),
-                  width: 2,
+          Row(
+            children: [
+              GestureDetector(
+                onTap: () {
+                  state.triggerHaptic();
+                  state.toggleTodo(task.id);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: task.completed
+                        ? palette.tealAccent
+                        : Colors.transparent,
+                    border: Border.all(
+                      color: task.completed
+                          ? palette.tealAccent
+                          : palette.textMuted.withValues(alpha: 0.7),
+                      width: 2,
+                    ),
+                  ),
+                  child: task.completed
+                      ? Icon(
+                          Icons.check_rounded,
+                          size: 17,
+                          color: palette.isLight
+                              ? Colors.white
+                              : const Color(0xFF0A141E),
+                        )
+                      : null,
                 ),
               ),
-              child: task.completed
-                  ? Icon(
-                      Icons.check_rounded,
-                      size: 17,
-                      color: palette.isLight
-                          ? Colors.white
-                          : const Color(0xFF0A141E),
-                    )
-                  : null,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  task.title,
-                  style: TextStyle(
-                    color: task.completed
-                        ? palette.textMuted
-                        : palette.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    decoration: task.completed
-                        ? TextDecoration.lineThrough
-                        : TextDecoration.none,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Row(
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: badgeColor.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        badgeText,
-                        style: TextStyle(
-                          color: badgeColor,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    Text(
+                      task.title,
+                      style: TextStyle(
+                        color: task.completed
+                            ? palette.textMuted
+                            : palette.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        decoration: task.completed
+                            ? TextDecoration.lineThrough
+                            : TextDecoration.none,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      s.formatDateShort(task.dueDate),
-                      style: TextStyle(
-                        color: palette.textMuted,
-                        fontSize: 11.5,
-                      ),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeColor.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            badgeText,
+                            style: TextStyle(
+                              color: badgeColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          s.formatDateShort(task.dueDate),
+                          style: TextStyle(
+                            color: isOverdue ? palette.danger : palette.textMuted,
+                            fontSize: 11.5,
+                            fontWeight:
+                                isOverdue ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                        if (recText.isNotEmpty)
+                          Text(
+                            '🔁 $recText',
+                            style: TextStyle(
+                              color: palette.tealAccent,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        if (task.category.isNotEmpty)
+                          Text(
+                            s.categoryName(task.category),
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        if (task.hasReminder)
+                          Text(
+                            '⏰ ${s.formatTime(task.reminderHour!, task.reminderMinute!)}',
+                            style: TextStyle(
+                              color: palette.warning,
+                              fontSize: 11,
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              IconButton(
+                icon: Icon(
+                  Icons.delete_outline_rounded,
+                  color: palette.textMuted,
+                  size: 20,
+                ),
+                onPressed: () async {
+                  final copy = task;
+                  await state.deleteTodo(task.id);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context)
+                      ..clearSnackBars()
+                      ..showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 3),
+                          persist: false,
+                          content: Text(s.t('Task deleted', 'تم حذف المهمة')),
+                          action: SnackBarAction(
+                            label: s.undo,
+                            textColor: palette.tealAccent,
+                            onPressed: () => state.restoreTodo(copy),
+                          ),
+                        ),
+                      );
+                  }
+                },
+              ),
+            ],
           ),
-          IconButton(
-            icon: Icon(
-              Icons.delete_outline_rounded,
-              color: palette.textMuted,
-              size: 20,
-            ),
-            onPressed: () async {
-              final copy = task;
-              await state.deleteTodo(task.id);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context)
-                  ..clearSnackBars()
-                  ..showSnackBar(
-                    SnackBar(
-                      duration: const Duration(seconds: 3),
-                      persist: false,
-                      content: Text(s.t('Task deleted', 'تم حذف المهمة')),
-                      action: SnackBarAction(
-                        label: s.undo,
-                        textColor: palette.tealAccent,
-                        onPressed: () => state.restoreTodo(copy),
+          if (task.subtasks.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ...List.generate(task.subtasks.length, (idx) {
+              final done = task.completedSubtasks.contains(idx);
+              return InkWell(
+                onTap: () => state.toggleTodoSubtask(task.id, idx),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    start: 42,
+                    top: 3,
+                    bottom: 3,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        done
+                            ? Icons.check_box_rounded
+                            : Icons.check_box_outline_blank_rounded,
+                        size: 16,
+                        color: done ? palette.tealAccent : palette.textMuted,
                       ),
-                    ),
-                  );
-              }
-            },
-          ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          task.subtasks[idx],
+                          style: TextStyle(
+                            color: done
+                                ? palette.textMuted
+                                : palette.textSecondary,
+                            fontSize: 12.5,
+                            decoration: done
+                                ? TextDecoration.lineThrough
+                                : TextDecoration.none,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );

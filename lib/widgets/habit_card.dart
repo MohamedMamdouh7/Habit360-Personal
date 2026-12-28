@@ -1,18 +1,18 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import '../data/habit_icons.dart';
 import '../l10n/app_strings.dart';
+import '../l10n/app_strings_v2.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 
 /// Signature Habit360 habit card featuring:
-/// - Tap check circle to mark Done (or open incremental progress dialog if target > 1)
+/// - Tap check circle to mark Done (or open incremental progress dialog with quick-add chips)
 /// - Swipe left/right to choose Done (تم) or Skip / Freeze (تخطي)
+/// - Snooze to tomorrow button for pending habits
+/// - Quit habit Slip Trigger picker on long-press
+/// - Compact view mode & optional tinted gradient card
 /// - Auto-dismissing Undo SnackBar (persist: false + clearSnackBars)
-/// - Daily note indicator badge
-/// - Icy blue visual state when skipped/frozen (streak protected!)
-/// - Glowing colored bottom progress edge hugging the card border
 class HabitCard extends StatelessWidget {
   const HabitCard({
     super.key,
@@ -33,6 +33,55 @@ class HabitCard extends StatelessWidget {
 
   static const Color freezeColor = Color(0xFF56CCF2);
 
+  Future<void> _showSlipTriggerDialog(BuildContext context) async {
+    final palette = context.palette;
+    final s = AppStrings.of(context);
+    if (state.isSlippedOnDate(habit, date)) {
+      await state.toggleSlipHabit(habit, date);
+      return;
+    }
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: palette.cardBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.slipTriggerTitle,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: kSlipTriggerKeys.map((k) {
+                  return ActionChip(
+                    label: Text(s.slipTriggerName(k)),
+                    onPressed: () => Navigator.of(ctx).pop(k),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null) {
+      await state.toggleSlipHabit(habit, date, trigger: picked);
+    }
+  }
+
   Future<void> _showLogProgressDialog(BuildContext context) async {
     final palette = context.palette;
     final s = AppStrings.of(context);
@@ -40,6 +89,16 @@ class HabitCard extends StatelessWidget {
     final target = habit.dailyTargetCount;
     final remaining = (target - current).clamp(0, target);
     final unit = habit.targetUnit;
+
+    final defaultSteps = habit.quickIncrements.isNotEmpty
+        ? habit.quickIncrements
+        : (target >= 100
+            ? const [10, 50, 100]
+            : target >= 20
+                ? const [1, 5, 10]
+                : const [1, 2, 5]);
+    final validSteps =
+        defaultSteps.where((v) => v > 0 && v < remaining).toList();
 
     final controller = TextEditingController();
     String? errorText;
@@ -118,6 +177,52 @@ class HabitCard extends StatelessWidget {
                 ),
                 if (!isComplete) ...[
                   const SizedBox(height: 14),
+                  if (validSteps.isNotEmpty) ...[
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: validSteps.map((step) {
+                        return ActionChip(
+                          label: Text(
+                            '+$step',
+                            style: TextStyle(
+                              color: habit.color,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          onPressed: () async {
+                            final prev = await state.addHabitProgress(
+                              habit,
+                              date,
+                              step,
+                            );
+                            final nowDone = state.isCompletedOnDate(habit, date);
+                            state.triggerHaptic(medium: true);
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                            if (nowDone) onCompleted?.call();
+                            if (context.mounted) {
+                              final updated = state.countForDate(habit.id, date);
+                              final leftAfter = (target - updated).clamp(0, target);
+                              _showUndoSnackBar(
+                                context,
+                                message: nowDone
+                                    ? '${habit.title} — ${s.markedDone}'
+                                    : '${s.completedOfTarget(updated, target, unit)} · ${s.remainingLabel(leftAfter, unit)}',
+                                undoLabel: s.undo,
+                                onUndo: () => state.setRawLogValue(
+                                  habit.id,
+                                  date,
+                                  prev,
+                                ),
+                              );
+                            }
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   Text(
                     s.howMuchDonePrompt,
                     style: TextStyle(
@@ -166,7 +271,7 @@ class HabitCard extends StatelessWidget {
                         date,
                         remaining,
                       );
-                      HapticFeedback.mediumImpact();
+                      state.triggerHaptic(medium: true);
                       if (ctx.mounted) Navigator.of(ctx).pop();
                       onCompleted?.call();
                       if (context.mounted) {
@@ -248,7 +353,7 @@ class HabitCard extends StatelessWidget {
                       entered,
                     );
                     final nowDone = state.isCompletedOnDate(habit, date);
-                    HapticFeedback.mediumImpact();
+                    state.triggerHaptic(medium: true);
                     if (ctx.mounted) Navigator.of(ctx).pop();
                     if (nowDone) {
                       onCompleted?.call();
@@ -288,7 +393,7 @@ class HabitCard extends StatelessWidget {
 
     final s = AppStrings.of(context);
     final wasDone = state.isCompletedOnDate(habit, date);
-    HapticFeedback.mediumImpact();
+    state.triggerHaptic(medium: true);
     final prev = await state.toggleOrIncrementHabit(habit, date);
     final nowDone = state.isCompletedOnDate(habit, date);
     if (!wasDone && nowDone) {
@@ -307,7 +412,7 @@ class HabitCard extends StatelessWidget {
   Future<void> _performMarkDone(BuildContext context) async {
     final s = AppStrings.of(context);
     final wasDone = state.isCompletedOnDate(habit, date);
-    HapticFeedback.mediumImpact();
+    state.triggerHaptic(medium: true);
     final prev = await state.markHabitDone(habit, date);
     if (!wasDone) {
       onCompleted?.call();
@@ -326,7 +431,7 @@ class HabitCard extends StatelessWidget {
     final s = AppStrings.of(context);
     final prev = await state.toggleSkipHabit(habit, date);
     if (prev == null) {
-      HapticFeedback.heavyImpact();
+      state.triggerHaptic(heavy: true);
       if (context.mounted) {
         ScaffoldMessenger.of(context)
           ..clearSnackBars()
@@ -340,7 +445,7 @@ class HabitCard extends StatelessWidget {
       }
       return;
     }
-    HapticFeedback.lightImpact();
+    state.triggerHaptic();
     final nowSkipped = state.isSkippedOnDate(habit, date);
     if (context.mounted) {
       _showUndoSnackBar(
@@ -387,18 +492,26 @@ class HabitCard extends StatelessWidget {
     final hasNote = state.noteForDate(habit.id, date).isNotEmpty;
     final habitColor = skipped ? freezeColor : habit.color;
 
+    final compact = state.compactView;
+    final overdueDays = state.overdueDaysForHabit(habit, refDate: state.logicalToday());
     String subtitle;
     Color subtitleColor = palette.textSecondary;
 
     if (skipped) {
       subtitle = s.skippedFreeze;
       subtitleColor = freezeColor;
+    } else if (habit.paused) {
+      subtitle = s.pausedBadge;
+      subtitleColor = palette.warning;
     } else if (habit.goalKind == HabitGoalKind.quit) {
       if (completed) {
         subtitle = s.cleanDay;
         subtitleColor = palette.tealAccent;
       } else if (slipped) {
-        subtitle = s.slipped;
+        final trig = state.slipTriggerForDate(habit.id, date);
+        subtitle = trig != null
+            ? '${s.slipped} · ${s.slipTriggerName(trig)}'
+            : s.slipped;
         subtitleColor = palette.danger;
       } else {
         subtitle = s.cleanStreakLabel(stats.currentStreak);
@@ -419,10 +532,16 @@ class HabitCard extends StatelessWidget {
         final done = state.completionsInMonth(habit, date);
         subtitle =
             '${s.completed} · ${s.periodProgress(done, habit.targetPerPeriod, false)}';
+      } else if (habit.scheduleType == HabitScheduleType.interval) {
+        subtitle =
+            '${s.completed} · ${s.intervalSummary(habit.intervalValue, habit.intervalUnit)}';
       } else {
         subtitle = s.completed;
       }
       subtitleColor = palette.tealAccent;
+    } else if (overdueDays > 0) {
+      subtitle = s.nextDueLabel(stats.nextDueDate, overdueDays, state.logicalToday());
+      subtitleColor = palette.danger;
     } else if (habit.subtasks.isNotEmpty) {
       final doneSub = state.completedSubtasksCount(habit, date);
       subtitle = '$doneSub / ${habit.subtasks.length} ${s.subtasksTitle}';
@@ -431,6 +550,9 @@ class HabitCard extends StatelessWidget {
       subtitle = count > 0
           ? '${s.completedOfTarget(count, habit.dailyTargetCount, habit.targetUnit)} · ${s.remainingLabel(left, '')}'
           : s.completedOfTarget(count, habit.dailyTargetCount, habit.targetUnit);
+    } else if (habit.scheduleType == HabitScheduleType.interval) {
+      subtitle = s.intervalSummary(habit.intervalValue, habit.intervalUnit);
+      subtitleColor = palette.tealAccent;
     } else if (habit.scheduleType == HabitScheduleType.weekly) {
       final done = state.completionsInWeek(habit, date);
       subtitle = s.periodProgress(done, habit.targetPerPeriod, true);
@@ -442,6 +564,9 @@ class HabitCard extends StatelessWidget {
     } else {
       subtitle = _timeLabel(s, habit.timeOfDay);
     }
+    if (habit.category.isNotEmpty && !compact) {
+      subtitle = '${s.categoryName(habit.category)} · $subtitle';
+    }
 
     final cardContent = Material(
       color: Colors.transparent,
@@ -449,8 +574,8 @@ class HabitCard extends StatelessWidget {
         onTap: onTapCard,
         onLongPress: habit.goalKind == HabitGoalKind.quit
             ? () {
-                HapticFeedback.mediumImpact();
-                state.toggleSlipHabit(habit, date);
+                state.triggerHaptic(medium: true);
+                _showSlipTriggerDialog(context);
               }
             : null,
         borderRadius: BorderRadius.circular(18),
@@ -459,44 +584,61 @@ class HabitCard extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 220),
             decoration: BoxDecoration(
-              color: palette.cardBg,
+              color: habit.cardGradient ? null : palette.cardBg,
+              gradient: habit.cardGradient
+                  ? LinearGradient(
+                      begin: AlignmentDirectional.topStart,
+                      end: AlignmentDirectional.bottomEnd,
+                      colors: [
+                        habitColor.withValues(alpha: palette.isLight ? 0.10 : 0.22),
+                        palette.cardBg,
+                      ],
+                    )
+                  : null,
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: skipped
                     ? freezeColor.withValues(alpha: 0.35)
-                    : (palette.isLight
-                        ? palette.divider
-                        : Colors.white.withValues(alpha: 0.04)),
+                    : overdueDays > 0
+                        ? palette.danger.withValues(alpha: 0.40)
+                        : (palette.isLight
+                            ? palette.divider
+                            : Colors.white.withValues(alpha: 0.04)),
               ),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                  padding: EdgeInsets.fromLTRB(
+                    compact ? 11 : 14,
+                    compact ? 8 : 14,
+                    compact ? 11 : 14,
+                    compact ? 7 : 12,
+                  ),
                   child: Row(
                     children: [
                       // Left rounded icon container
                       Container(
-                        width: 46,
-                        height: 46,
+                        width: compact ? 36 : 46,
+                        height: compact ? 36 : 46,
                         decoration: BoxDecoration(
                           color: skipped
                               ? freezeColor.withValues(alpha: 0.16)
                               : (palette.isLight
                                   ? habitColor.withValues(alpha: 0.14)
                                   : palette.scaffoldBg.withValues(alpha: 0.72)),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(compact ? 11 : 14),
                         ),
                         child: Icon(
                           skipped
                               ? Icons.ac_unit_rounded
                               : iconDataForKey(habit.iconKey),
                           color: habitColor,
-                          size: 24,
+                          size: compact ? 19 : 24,
                         ),
                       ),
-                      const SizedBox(width: 14),
+                      SizedBox(width: compact ? 10 : 14),
                       // Title + Streak + Note indicator + Subtitle
                       Expanded(
                         child: Column(
@@ -610,7 +752,35 @@ class HabitCard extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 6),
+                      if (!completed && !skipped && !compact)
+                        IconButton(
+                          tooltip: s.snoozeTomorrow,
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                          icon: Icon(
+                            Icons.snooze_rounded,
+                            size: 18,
+                            color: palette.textMuted.withValues(alpha: 0.75),
+                          ),
+                          onPressed: () async {
+                            await state.snoozeHabitToTomorrow(habit, date);
+                            state.triggerHaptic();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context)
+                                ..clearSnackBars()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    duration: const Duration(seconds: 3),
+                                    persist: false,
+                                    content: Text('${habit.title} — ${s.snoozedDone}'),
+                                  ),
+                                );
+                            }
+                          },
+                        ),
+                      const SizedBox(width: 4),
                       _CheckButton(
                         habit: habit,
                         completed: completed,

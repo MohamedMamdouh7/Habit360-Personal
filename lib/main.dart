@@ -4,6 +4,7 @@ import 'screens/home_shell.dart';
 import 'screens/pin_lock_screen.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
+import 'models/habit.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,7 +43,10 @@ class _HabitTrackerAppState extends State<HabitTrackerApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
-    if (lifecycleState == AppLifecycleState.paused) {
+    if (lifecycleState == AppLifecycleState.resumed) {
+      // Apply any quick-complete taps made on the Android home widget while backgrounded
+      widget.state.applyPendingWidgetCompletions();
+    } else if (lifecycleState == AppLifecycleState.paused) {
       // Hash-gated one-way summary push (0 KB if unchanged, WorkManager queues Drive if online)
       widget.state.syncToDo7aHub();
       if (widget.state.hasPinLock && widget.state.autoLockOnBackground) {
@@ -88,6 +92,15 @@ class _HabitTrackerAppState extends State<HabitTrackerApp>
             Locale('en'),
           ],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) {
+            final mq = MediaQuery.of(context);
+            return MediaQuery(
+              data: mq.copyWith(
+                textScaler: TextScaler.linear(state.fontScale.factor),
+              ),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
           home: showLock
               ? PinLockScreen(
                   mode: PinLockMode.unlock,

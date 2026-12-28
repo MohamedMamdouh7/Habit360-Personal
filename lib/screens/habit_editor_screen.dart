@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/habit_icons.dart';
 import '../data/habit_presets.dart';
 import '../l10n/app_strings.dart';
+import '../l10n/app_strings_v2.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -29,6 +30,15 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
   late Set<int> _weekdays;
   late int _targetPerPeriod;
   late int _dailyTargetCount;
+  late int _intervalValue;
+  late IntervalUnit _intervalUnit;
+  late IntervalAnchor _intervalAnchor;
+  late DateTime _startDate;
+  DateTime? _endDate;
+  late String _category;
+  late List<String> _extraReminders;
+  late bool _smartNudgeEnabled;
+  late bool _cardGradient;
   late TimeOfDayGroup _timeOfDay;
   late int _colorValue;
   late String _iconKey;
@@ -39,6 +49,7 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
   late final TextEditingController _savedMinutesController;
   late final TextEditingController _dailyTargetController;
   late final TextEditingController _customUnitController;
+  late final TextEditingController _quickStepsController;
   late String _selectedUnitKey;
 
   static const List<String> _knownUnitKeys = [
@@ -74,6 +85,15 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         existing?.targetPerPeriod ?? preset?.targetPerPeriod ?? 4;
     _dailyTargetCount =
         existing?.dailyTargetCount ?? preset?.dailyTargetCount ?? 1;
+    _intervalValue = existing?.intervalValue ?? 2;
+    _intervalUnit = existing?.intervalUnit ?? IntervalUnit.days;
+    _intervalAnchor = existing?.intervalAnchor ?? IntervalAnchor.lastCompleted;
+    _startDate = existing?.createdAt ?? widget.state.logicalToday();
+    _endDate = existing?.endDate;
+    _category = existing?.category ?? '';
+    _extraReminders = List<String>.from(existing?.extraReminders ?? const []);
+    _smartNudgeEnabled = existing?.smartNudgeEnabled ?? false;
+    _cardGradient = existing?.cardGradient ?? false;
     _timeOfDay =
         existing?.timeOfDay ?? preset?.timeOfDay ?? TimeOfDayGroup.morning;
     _colorValue = existing?.colorValue ??
@@ -94,6 +114,11 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
     );
     _dailyTargetController = TextEditingController(
       text: _dailyTargetCount > 1 ? '$_dailyTargetCount' : '10',
+    );
+    _quickStepsController = TextEditingController(
+      text: (existing?.quickIncrements.isNotEmpty ?? false)
+          ? existing!.quickIncrements.join(', ')
+          : '',
     );
     final existingUnit = existing?.targetUnit.trim() ?? '';
     if (_dailyTargetCount <= 1) {
@@ -128,6 +153,7 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
     _savedMinutesController.dispose();
     _dailyTargetController.dispose();
     _customUnitController.dispose();
+    _quickStepsController.dispose();
     super.dispose();
   }
 
@@ -173,13 +199,23 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         int.tryParse(_savedMinutesController.text.trim()) ?? 0;
 
     final isQuantified = _goalKind == HabitGoalKind.build &&
-        effectiveSchedule == HabitScheduleType.daily &&
+        (effectiveSchedule == HabitScheduleType.daily ||
+            effectiveSchedule == HabitScheduleType.interval) &&
         _selectedUnitKey != 'check';
     final parsedTarget =
         (int.tryParse(_dailyTargetController.text.trim()) ?? _dailyTargetCount)
             .clamp(1, 1000000);
     final effectiveTarget = isQuantified ? parsedTarget : 1;
     final effectiveUnit = isQuantified ? _resolvedUnitLabel(s) : '';
+
+    final quickSteps = _quickStepsController.text
+        .split(RegExp(r'[,،\s]+'))
+        .map((e) => int.tryParse(e.trim()))
+        .whereType<int>()
+        .where((n) => n > 0 && n <= effectiveTarget)
+        .toSet()
+        .toList()
+      ..sort();
 
     if (_isEditing) {
       final updated = widget.existingHabit!.copyWith(
@@ -192,6 +228,17 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         targetPerPeriod: _targetPerPeriod,
         dailyTargetCount: effectiveTarget,
         targetUnit: effectiveUnit,
+        intervalValue: _intervalValue,
+        intervalUnit: _intervalUnit,
+        intervalAnchor: _intervalAnchor,
+        createdAt: _startDate,
+        endDate: _endDate,
+        clearEndDate: _endDate == null,
+        category: _category,
+        extraReminders: _extraReminders,
+        smartNudgeEnabled: _smartNudgeEnabled,
+        quickIncrements: isQuantified ? quickSteps : const [],
+        cardGradient: _cardGradient,
         timeOfDay: _timeOfDay,
         reminderHour: _reminder?.hour,
         reminderMinute: _reminder?.minute,
@@ -213,8 +260,17 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         targetPerPeriod: _targetPerPeriod,
         dailyTargetCount: effectiveTarget,
         targetUnit: effectiveUnit,
+        intervalValue: _intervalValue,
+        intervalUnit: _intervalUnit,
+        intervalAnchor: _intervalAnchor,
+        createdAt: _startDate,
+        endDate: _endDate,
+        category: _category,
+        extraReminders: _extraReminders,
+        smartNudgeEnabled: _smartNudgeEnabled,
+        quickIncrements: isQuantified ? quickSteps : const [],
+        cardGradient: _cardGradient,
         timeOfDay: _timeOfDay,
-        createdAt: dateOnly(DateTime.now()),
         reminderHour: _reminder?.hour,
         reminderMinute: _reminder?.minute,
         subtasks: _subtasks,
@@ -303,6 +359,11 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
                                       s.weeklyGoalLabel(_targetPerPeriod),
                                     HabitScheduleType.monthly =>
                                       s.monthlyGoalLabel(_targetPerPeriod),
+                                    HabitScheduleType.interval =>
+                                      s.intervalSummary(
+                                        _intervalValue,
+                                        _intervalUnit,
+                                      ),
                                   },
                             style: TextStyle(
                               color: palette.tealAccent,
@@ -396,7 +457,24 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
           ),
           const SizedBox(height: 18),
 
-          // Schedule type (Daily / Weekly / Monthly)
+          // Category chips
+          _SectionTitle(s.categoryLabel),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: ['', ...kHabitCategories].map((cat) {
+              final selected = _category == cat;
+              return ChoiceChip(
+                label: Text(s.categoryName(cat)),
+                selected: selected,
+                selectedColor: accent.withValues(alpha: 0.25),
+                onSelected: (_) => setState(() => _category = cat),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 18),
+
+          // Schedule type (Daily / Weekly / Monthly / Interval)
           if (_goalKind == HabitGoalKind.build) ...[
             _SectionTitle(s.frequency),
             Row(
@@ -422,7 +500,11 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
                     }),
                   ),
                 ),
-                const SizedBox(width: 8),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
                 Expanded(
                   child: _ChoiceTile(
                     label: s.monthly,
@@ -432,6 +514,18 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
                       _scheduleType = HabitScheduleType.monthly;
                       _targetPerPeriod = _targetPerPeriod.clamp(1, 28);
                     }),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ChoiceTile(
+                    label: s.intervalLabel,
+                    icon: Icons.event_repeat_rounded,
+                    selected: _scheduleType == HabitScheduleType.interval,
+                    activeColor: palette.tealAccent,
+                    onTap: () => setState(
+                      () => _scheduleType = HabitScheduleType.interval,
+                    ),
                   ),
                 ),
               ],
@@ -617,7 +711,276 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _quickStepsController,
+                        style: TextStyle(color: palette.textPrimary, fontSize: 13.5),
+                        decoration: InputDecoration(
+                          labelText: s.quickStepsLabel,
+                          hintText: s.quickStepsHint,
+                          labelStyle: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 12.5,
+                          ),
+                          hintStyle: TextStyle(
+                            color: palette.textMuted,
+                            fontSize: 12,
+                          ),
+                          isDense: true,
+                          filled: true,
+                          fillColor: palette.scaffoldBg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
                     ],
+                  ],
+                ],
+              ),
+            ),
+          ] else if (_scheduleType == HabitScheduleType.interval) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: palette.cardBg,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.repeatEveryLabel,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  // Quick presets: every 2 days, 3 days, 2 weeks, 2 months
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      (2, IntervalUnit.days),
+                      (3, IntervalUnit.days),
+                      (2, IntervalUnit.weeks),
+                      (2, IntervalUnit.months),
+                      (3, IntervalUnit.months),
+                    ].map((preset) {
+                      final (val, unit) = preset;
+                      final selected =
+                          _intervalValue == val && _intervalUnit == unit;
+                      return ChoiceChip(
+                        label: Text(s.intervalSummary(val, unit)),
+                        selected: selected,
+                        selectedColor:
+                            palette.tealAccent.withValues(alpha: 0.25),
+                        onSelected: (_) => setState(() {
+                          _intervalValue = val;
+                          _intervalUnit = unit;
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      _StepperControl(
+                        value: _intervalValue,
+                        min: 1,
+                        max: 365,
+                        onChanged: (v) => setState(() => _intervalValue = v),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          children: [
+                            (IntervalUnit.days, s.intervalDays),
+                            (IntervalUnit.weeks, s.intervalWeeks),
+                            (IntervalUnit.months, s.intervalMonths),
+                          ].map((u) {
+                            final (unit, label) = u;
+                            final selected = _intervalUnit == unit;
+                            return ChoiceChip(
+                              label: Text(label),
+                              selected: selected,
+                              selectedColor:
+                                  palette.primaryAccent.withValues(alpha: 0.25),
+                              onSelected: (_) =>
+                                  setState(() => _intervalUnit = unit),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 22),
+                  Text(
+                    s.anchorModeLabel,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ChoiceTile(
+                          label: s.anchorLastCompleted,
+                          selected:
+                              _intervalAnchor == IntervalAnchor.lastCompleted,
+                          activeColor: palette.tealAccent,
+                          onTap: () => setState(() =>
+                              _intervalAnchor = IntervalAnchor.lastCompleted),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _ChoiceTile(
+                          label: s.anchorStartDate,
+                          selected: _intervalAnchor == IntervalAnchor.startDate,
+                          activeColor: palette.primaryAccent,
+                          onTap: () => setState(
+                              () => _intervalAnchor = IntervalAnchor.startDate),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.anchorLastCompletedHint,
+                    style: TextStyle(
+                      color: palette.textMuted,
+                      fontSize: 11.5,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Icon(Icons.event_rounded,
+                          size: 18, color: palette.tealAccent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${s.t("Start date", "تاريخ البداية")}: ${s.formatDateShort(_startDate)}',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _startDate,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2035),
+                          );
+                          if (picked != null) {
+                            setState(() => _startDate = dateOnly(picked));
+                          }
+                        },
+                        child: Text(s.t('Change', 'تغيير')),
+                      ),
+                    ],
+                  ),
+                  // Optional unit target on interval habits too!
+                  const Divider(height: 18),
+                  Text(
+                    s.goalUnitLabel,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ('check', s.unitCheck),
+                      ('times', s.unitTimes),
+                      ('pages', s.unitPages),
+                      ('minutes', s.unitMinutes),
+                      ('glasses', s.unitGlasses),
+                      ('km', s.unitKm),
+                      ('custom', s.unitCustom),
+                    ].map((item) {
+                      final (key, label) = item;
+                      final selected = _selectedUnitKey == key;
+                      return ChoiceChip(
+                        label: Text(label),
+                        selected: selected,
+                        selectedColor:
+                            palette.tealAccent.withValues(alpha: 0.25),
+                        onSelected: (_) {
+                          setState(() {
+                            _selectedUnitKey = key;
+                            if (key == 'check') {
+                              _dailyTargetCount = 1;
+                            } else {
+                              final currentVal = int.tryParse(
+                                    _dailyTargetController.text.trim(),
+                                  ) ??
+                                  10;
+                              _dailyTargetCount =
+                                  currentVal < 2 ? 10 : currentVal;
+                              _dailyTargetController.text =
+                                  '$_dailyTargetCount';
+                            }
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  if (_selectedUnitKey != 'check') ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.targetValueLabel,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 120,
+                          child: TextField(
+                            controller: _dailyTargetController,
+                            keyboardType: TextInputType.number,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              filled: true,
+                              fillColor: palette.scaffoldBg,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ],
               ),
@@ -653,6 +1016,75 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
               ),
             ),
           ],
+          const SizedBox(height: 18),
+
+          // End Date / Challenge Target
+          _SectionTitle(s.endDateLabel),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: palette.cardBg,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.flag_outlined,
+                      color: _endDate != null
+                          ? palette.tealAccent
+                          : palette.textMuted,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _endDate != null
+                            ? s.formatDateShort(_endDate!)
+                            : s.noEndDate,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (_endDate != null)
+                      IconButton(
+                        icon: Icon(Icons.close_rounded, color: palette.textMuted),
+                        onPressed: () => setState(() => _endDate = null),
+                      ),
+                    TextButton(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate:
+                              _endDate ?? _startDate.add(const Duration(days: 30)),
+                          firstDate: _startDate,
+                          lastDate: DateTime(2035),
+                        );
+                        if (picked != null) {
+                          setState(() => _endDate = dateOnly(picked));
+                        }
+                      },
+                      child: Text(s.t('Pick', 'اختيار')),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  children: [21, 30, 60, 90].map((d) {
+                    return ActionChip(
+                      label: Text(s.t('${d}d', '$d يوم')),
+                      onPressed: () => setState(
+                        () => _endDate = _startDate.add(Duration(days: d)),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 18),
 
           // Time of day grouping
@@ -705,58 +1137,146 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
           ),
           const SizedBox(height: 18),
 
-          // Reminder Picker
+          // Reminder Picker + Extra Reminders + Smart Nudge
           _SectionTitle(s.reminder),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: palette.cardBg,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.notifications_active_outlined,
-                  color: _reminder != null
-                      ? palette.warning
-                      : palette.textMuted,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    _reminder != null
-                        ? s.formatTime(_reminder!.hour, _reminder!.minute)
-                        : s.noReminder,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+          Material(
+            color: palette.cardBg,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.notifications_active_outlined,
+                        color: _reminder != null
+                            ? palette.warning
+                            : palette.textMuted,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          _reminder != null
+                              ? s.formatTime(_reminder!.hour, _reminder!.minute)
+                              : s.noReminder,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (_reminder != null)
+                        IconButton(
+                          icon: Icon(Icons.close_rounded, color: palette.textMuted),
+                          onPressed: () => setState(() => _reminder = null),
+                        ),
+                      FilledButton.tonal(
+                        onPressed: () async {
+                          final picked = await showTimePicker(
+                            context: context,
+                            initialTime:
+                                _reminder ?? const TimeOfDay(hour: 8, minute: 0),
+                          );
+                          if (picked != null) {
+                            setState(() => _reminder = picked);
+                          }
+                        },
+                        child: Text(
+                          _reminder == null
+                              ? s.t('Set time', 'تحديد وقت')
+                              : s.t('Change', 'تغيير'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 16),
+                  Row(
+                    children: [
+                      Text(
+                        s.extraRemindersLabel,
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: () async {
+                          final picked = await showTimePicker(
+                            context: context,
+                            initialTime: const TimeOfDay(hour: 20, minute: 0),
+                          );
+                          if (picked != null) {
+                            final formatted =
+                                '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+                            if (!_extraReminders.contains(formatted)) {
+                              setState(() => _extraReminders.add(formatted));
+                            }
+                          }
+                        },
+                        icon: const Icon(Icons.add_alarm_rounded, size: 17),
+                        label: Text(s.addReminderBtn),
+                      ),
+                    ],
+                  ),
+                  if (_extraReminders.isNotEmpty)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: _extraReminders.map((t) {
+                        final parts = t.split(':');
+                        final h = int.tryParse(parts[0]) ?? 0;
+                        final m = int.tryParse(parts[1]) ?? 0;
+                        return InputChip(
+                          label: Text(s.formatTime(h, m)),
+                          onDeleted: () =>
+                              setState(() => _extraReminders.remove(t)),
+                        );
+                      }).toList(),
+                    ),
+                  const Divider(height: 12),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: _smartNudgeEnabled,
+                    activeThumbColor: palette.tealAccent,
+                    onChanged: (v) => setState(() => _smartNudgeEnabled = v),
+                    title: Text(
+                      s.smartNudgeLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.smartNudgeDesc,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 11.5,
+                      ),
                     ),
                   ),
-                ),
-                if (_reminder != null)
-                  IconButton(
-                    icon: Icon(Icons.close_rounded, color: palette.textMuted),
-                    onPressed: () => setState(() => _reminder = null),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: _cardGradient,
+                    activeThumbColor: accent,
+                    onChanged: (v) => setState(() => _cardGradient = v),
+                    title: Text(
+                      s.cardGradientLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                FilledButton.tonal(
-                  onPressed: () async {
-                    final picked = await showTimePicker(
-                      context: context,
-                      initialTime:
-                          _reminder ?? const TimeOfDay(hour: 8, minute: 0),
-                    );
-                    if (picked != null) {
-                      setState(() => _reminder = picked);
-                    }
-                  },
-                  child: Text(
-                    _reminder == null
-                        ? s.t('Set time', 'تحديد وقت')
-                        : s.t('Change', 'تغيير'),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 18),

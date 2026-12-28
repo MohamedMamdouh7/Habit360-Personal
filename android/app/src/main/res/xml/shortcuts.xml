@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_habit"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_habit"
+        android:shortcutLongLabel="@string/shortcut_new_habit">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.personal.habittracker.my_habit_tracker"
+            android:targetClass="com.personal.habittracker.my_habit_tracker.MainActivity">
+            <extra android:name="launch_route" android:value="new_habit" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="focus"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_focus"
+        android:shortcutLongLabel="@string/shortcut_focus">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.personal.habittracker.my_habit_tracker"
+            android:targetClass="com.personal.habittracker.my_habit_tracker.MainActivity">
+            <extra android:name="launch_route" android:value="focus" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="todos"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_todos"
+        android:shortcutLongLabel="@string/shortcut_todos">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.personal.habittracker.my_habit_tracker"
+            android:targetClass="com.personal.habittracker.my_habit_tracker.MainActivity">
+            <extra android:name="launch_route" android:value="todos" />
+        </intent>
+    </shortcut>
+</shortcuts>

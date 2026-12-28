@@ -11,8 +11,12 @@ typedef NotificationActionHandler = Future<void> Function(
 
 /// Handles local reminders on Android with:
 /// - Per-weekday scheduling for daily habits
-/// - Custom morning/evening summary times
-/// - Interactive action buttons: Done, Skip (Freeze), Snooze 15m
+/// - Exact next-due scheduling for interval habits (e.g. every 2 days / 2 months)
+/// - Multiple reminders per habit
+/// - Smart Nudge 2 hours before end of logical day (cancelled when done)
+/// - Quiet Hours guard (shifts/skips reminders during quiet window)
+/// - To-Do task reminders
+/// - Interactive action buttons: Done, +Step (for quantified habits), Skip (Freeze), Snooze 15m
 class NotificationService {
   NotificationService._();
 
@@ -23,14 +27,63 @@ class NotificationService {
   bool _initialized = false;
   NotificationActionHandler? _onAction;
 
+  // Global notification policies mirrored from AppState
+  bool _quietHoursEnabled = false;
+  int _quietStartHour = 23;
+  int _quietEndHour = 7;
+  bool _vacationPaused = false;
+  int _dayResetHour = 0;
+
   static const int _morningSummaryId = 900001;
   static const int _eveningSummaryId = 900002;
   static const String actionDone = 'action_done';
   static const String actionSkip = 'action_skip';
   static const String actionSnooze = 'action_snooze';
+  static const String actionIncrement = 'action_increment';
 
   void setActionHandler(NotificationActionHandler handler) {
     _onAction = handler;
+  }
+
+  void configurePolicies({
+    required bool quietHoursEnabled,
+    required int quietStartHour,
+    required int quietEndHour,
+    required bool vacationPaused,
+    required int dayResetHour,
+  }) {
+    _quietHoursEnabled = quietHoursEnabled;
+    _quietStartHour = quietStartHour;
+    _quietEndHour = quietEndHour;
+    _vacationPaused = vacationPaused;
+    _dayResetHour = dayResetHour;
+  }
+
+  bool _isInQuietHours(int hour) {
+    if (!_quietHoursEnabled) return false;
+    if (_quietStartHour == _quietEndHour) return false;
+    if (_quietStartHour < _quietEndHour) {
+      return hour >= _quietStartHour && hour < _quietEndHour;
+    }
+    // Overnight window e.g. 23 -> 7
+    return hour >= _quietStartHour || hour < _quietEndHour;
+  }
+
+  tz.TZDateTime _applyQuietHours(tz.TZDateTime dt) {
+    if (!_isInQuietHours(dt.hour)) return dt;
+    // Shift gently to quietEndHour:00
+    var shifted = tz.TZDateTime(
+      tz.local,
+      dt.year,
+      dt.month,
+      dt.day,
+      _quietEndHour,
+      0,
+    );
+    if (!shifted.isAfter(dt)) {
+      shifted = shifted.add(const Duration(days: 1));
+    }
+    return shifted;
   }
 
   Future<void> init() async {
@@ -78,7 +131,10 @@ class NotificationService {
   }
 
   int _baseIdForHabit(String habitId) =>
-      ((habitId.hashCode & 0x7FFFFFFF) % 100000) * 8;
+      ((habitId.hashCode & 0x7FFFFFFF) % 40000) * 20;
+
+  int _idForTodo(String todoId) =>
+      820000 + ((todoId.hashCode & 0x7FFFFFFF) % 25000);
 
   Future<void> scheduleSnooze({
     required String habitId,
@@ -87,8 +143,9 @@ class NotificationService {
   }) async {
     if (kIsWeb || !_initialized) return;
     try {
-      final scheduled =
-          tz.TZDateTime.now(tz.local).add(const Duration(minutes: 15));
+      final scheduled = _applyQuietHours(
+        tz.TZDateTime.now(tz.local).add(const Duration(minutes: 15)),
+      );
       final details = NotificationDetails(
         android: AndroidNotificationDetails(
           'habit_reminders',
@@ -114,14 +171,25 @@ class NotificationService {
     } catch (_) {}
   }
 
-  Future<void> scheduleHabitReminder(Habit habit, {required bool isAr}) async {
+  Future<void> scheduleHabitReminder(
+    Habit habit, {
+    required bool isAr,
+    DateTime? nextIntervalDue,
+    bool completedToday = false,
+  }) async {
     if (kIsWeb || !_initialized) return;
     await cancelHabitReminder(habit.id);
-    if (!habit.hasReminder || habit.archived) return;
+    if (habit.archived || habit.paused || _vacationPaused) return;
+
+    final reminders = habit.allReminders;
+    if (reminders.isEmpty && !habit.smartNudgeEnabled) return;
 
     try {
       await requestPermissions();
       final baseId = _baseIdForHabit(habit.id);
+      final step = habit.quickIncrements.isNotEmpty
+          ? habit.quickIncrements.first
+          : (habit.dailyTargetCount >= 100 ? 100 : 1);
       final details = NotificationDetails(
         android: AndroidNotificationDetails(
           'habit_reminders',
@@ -131,6 +199,11 @@ class NotificationService {
           priority: Priority.high,
           actions: [
             AndroidNotificationAction(actionDone, isAr ? 'تم ✓' : 'Done ✓'),
+            if (habit.isQuantified)
+              AndroidNotificationAction(
+                actionIncrement,
+                '+$step',
+              ),
             AndroidNotificationAction(actionSkip, isAr ? 'تخطي ❄️' : 'Skip'),
             AndroidNotificationAction(
               actionSnooze,
@@ -144,41 +217,99 @@ class NotificationService {
           ? 'حان وقت الالتزام بعادتك اليوم وحافظ على سلسلتك!'
           : 'Time for your habit! Keep your streak alive.';
 
-      if (habit.scheduleType == HabitScheduleType.daily &&
-          habit.weekdays.isNotEmpty &&
-          habit.weekdays.length < 7) {
-        for (final weekday in habit.weekdays) {
-          final scheduled = _nextInstanceOfWeekdayTime(
-            weekday,
-            habit.reminderHour!,
-            habit.reminderMinute!,
+      var slot = 0;
+      for (final (hour, minute) in reminders.take(4)) {
+        if (habit.scheduleType == HabitScheduleType.interval) {
+          // Schedule next 4 exact due dates (no spam on off-days!)
+          var due = dateOnly(nextIntervalDue ?? habit.createdAt);
+          final now = tz.TZDateTime.now(tz.local);
+          var scheduled = tz.TZDateTime(
+            tz.local,
+            due.year,
+            due.month,
+            due.day,
+            hour,
+            minute,
           );
+          var guard = 0;
+          while (scheduled.isBefore(now) && guard < 32) {
+            due = addInterval(due, habit.intervalValue, habit.intervalUnit);
+            scheduled = tz.TZDateTime(
+              tz.local,
+              due.year,
+              due.month,
+              due.day,
+              hour,
+              minute,
+            );
+            guard++;
+          }
+          if (slot < 16) {
+            await _plugin.zonedSchedule(
+              id: baseId + slot++,
+              scheduledDate: _applyQuietHours(scheduled),
+              notificationDetails: details,
+              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              title: habit.title,
+              body: body,
+              payload: habit.id,
+            );
+          }
+        } else if (habit.scheduleType == HabitScheduleType.daily &&
+            habit.weekdays.isNotEmpty &&
+            habit.weekdays.length < 7 &&
+            reminders.length == 1) {
+          for (final weekday in habit.weekdays) {
+            if (slot >= 16) break;
+            final scheduled = _applyQuietHours(
+              _nextInstanceOfWeekdayTime(weekday, hour, minute),
+            );
+            await _plugin.zonedSchedule(
+              id: baseId + slot++,
+              scheduledDate: scheduled,
+              notificationDetails: details,
+              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              title: habit.title,
+              body: body,
+              payload: habit.id,
+              matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+            );
+          }
+        } else if (slot < 16) {
+          final scheduled = _applyQuietHours(_nextInstanceOfTime(hour, minute));
           await _plugin.zonedSchedule(
-            id: baseId + weekday,
+            id: baseId + slot++,
             scheduledDate: scheduled,
             notificationDetails: details,
             androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
             title: habit.title,
             body: body,
             payload: habit.id,
-            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+            matchDateTimeComponents: DateTimeComponents.time,
           );
         }
-      } else {
-        final scheduled = _nextInstanceOfTime(
-          habit.reminderHour!,
-          habit.reminderMinute!,
-        );
-        await _plugin.zonedSchedule(
-          id: baseId,
-          scheduledDate: scheduled,
-          notificationDetails: details,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          title: habit.title,
-          body: body,
-          payload: habit.id,
-          matchDateTimeComponents: DateTimeComponents.time,
-        );
+      }
+
+      // Smart Nudge: 2 hours before end of logical day if not done yet
+      if (habit.smartNudgeEnabled && !completedToday) {
+        final endHour = _dayResetHour == 0 ? 24 : _dayResetHour;
+        final nudgeHour = (endHour - 2 + 24) % 24;
+        final nudgeTime = _nextInstanceOfTime(nudgeHour, 0);
+        if (!_isInQuietHours(nudgeTime.hour)) {
+          await _plugin.zonedSchedule(
+            id: baseId + 18,
+            scheduledDate: nudgeTime,
+            notificationDetails: details,
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            title: isAr
+                ? 'تذكير لطيف: ${habit.title}'
+                : 'Smart nudge: ${habit.title}',
+            body: isAr
+                ? 'باقي ساعتين قبل نهاية اليوم — لسه تقدر تنجزها!'
+                : '2 hours left today — you still have time!',
+            payload: habit.id,
+          );
+        }
       }
     } catch (_) {}
   }
@@ -187,10 +318,61 @@ class NotificationService {
     if (kIsWeb || !_initialized) return;
     try {
       final baseId = _baseIdForHabit(habitId);
-      await _plugin.cancel(id: baseId);
-      for (var d = 1; d <= 7; d++) {
-        await _plugin.cancel(id: baseId + d);
+      for (var i = 0; i < 20; i++) {
+        await _plugin.cancel(id: baseId + i);
       }
+    } catch (_) {}
+  }
+
+  Future<void> cancelSmartNudge(String habitId) async {
+    if (kIsWeb || !_initialized) return;
+    try {
+      await _plugin.cancel(id: _baseIdForHabit(habitId) + 18);
+    } catch (_) {}
+  }
+
+  Future<void> scheduleTodoReminder(TodoTask task, {required bool isAr}) async {
+    if (kIsWeb || !_initialized) return;
+    await cancelTodoReminder(task.id);
+    if (task.completed || !task.hasReminder || _vacationPaused) return;
+    try {
+      await requestPermissions();
+      var scheduled = tz.TZDateTime(
+        tz.local,
+        task.dueDate.year,
+        task.dueDate.month,
+        task.dueDate.day,
+        task.reminderHour!,
+        task.reminderMinute!,
+      );
+      if (scheduled.isBefore(tz.TZDateTime.now(tz.local))) return;
+      scheduled = _applyQuietHours(scheduled);
+      const details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'todo_reminders',
+          'Task Reminders',
+          channelDescription: 'Reminders for your To-Do tasks',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      );
+      await _plugin.zonedSchedule(
+        id: _idForTodo(task.id),
+        scheduledDate: scheduled,
+        notificationDetails: details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        title: isAr ? 'تذكير مهمة: ${task.title}' : 'Task: ${task.title}',
+        body: task.note.isNotEmpty
+            ? task.note
+            : (isAr ? 'حان موعد تنفيذ المهمة' : 'Time to complete this task'),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> cancelTodoReminder(String todoId) async {
+    if (kIsWeb || !_initialized) return;
+    try {
+      await _plugin.cancel(id: _idForTodo(todoId));
     } catch (_) {}
   }
 
@@ -205,6 +387,11 @@ class NotificationService {
   }) async {
     if (kIsWeb || !_initialized) return;
     try {
+      if (_vacationPaused) {
+        await _plugin.cancel(id: _morningSummaryId);
+        await _plugin.cancel(id: _eveningSummaryId);
+        return;
+      }
       const details = NotificationDetails(
         android: AndroidNotificationDetails(
           'daily_summaries',
@@ -219,7 +406,9 @@ class NotificationService {
         await requestPermissions();
         await _plugin.zonedSchedule(
           id: _morningSummaryId,
-          scheduledDate: _nextInstanceOfTime(morningHour, morningMinute),
+          scheduledDate: _applyQuietHours(
+            _nextInstanceOfTime(morningHour, morningMinute),
+          ),
           notificationDetails: details,
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           title: isAr ? 'صباح الإنجاز ☀️' : 'Good Morning ☀️',
@@ -236,7 +425,9 @@ class NotificationService {
         await requestPermissions();
         await _plugin.zonedSchedule(
           id: _eveningSummaryId,
-          scheduledDate: _nextInstanceOfTime(eveningHour, eveningMinute),
+          scheduledDate: _applyQuietHours(
+            _nextInstanceOfTime(eveningHour, eveningMinute),
+          ),
           notificationDetails: details,
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           title: isAr ? 'ملخص نهاية اليوم 🌙' : 'End-of-Day Check-In 🌙',

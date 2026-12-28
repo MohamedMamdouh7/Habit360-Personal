@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/habit_icons.dart';
 import '../l10n/app_strings.dart';
+import '../l10n/app_strings_v2.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -9,11 +10,13 @@ import '../widgets/streak_calendar.dart';
 import 'habit_editor_screen.dart';
 
 /// Habit360 Habit Detail Screen with:
-/// - Circular progress ring with habit icon & completion %
+/// - Circular progress ring with habit icon, completion % & Habit Score
+/// - Interval next-due / overdue badge, Pause/Resume & Snooze actions
 /// - "Days since started", "Current streak", "Best streak", "Total times done"
+/// - Best/Weakest weekday insights & Quit slip trigger counts
 /// - Daily note editor for the selected date
 /// - Interactive monthly StreakCalendar (full / partial / skipped freeze)
-/// - Undo SnackBar on delete
+/// - Auto-dismissing Undo SnackBar on delete (moves to 30-day Trash)
 class HabitDetailScreen extends StatefulWidget {
   const HabitDetailScreen({
     super.key,
@@ -102,13 +105,7 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
         final selectedDate = widget.state.selectedDate;
         final currentNote = widget.state.noteForDate(habit.id, selectedDate);
         final isSkipped = widget.state.isSkippedOnDate(habit, selectedDate);
-
-        final scheduleLabel = switch (habit.scheduleType) {
-          HabitScheduleType.daily =>
-            habit.isEveryDay ? s.repeatEveryDay : s.customWeekdays,
-          HabitScheduleType.weekly => s.weeklyGoalLabel(habit.targetPerPeriod),
-          HabitScheduleType.monthly => s.monthlyGoalLabel(habit.targetPerPeriod),
-        };
+        final scheduleLabel = s.scheduleLabelForHabit(habit);
 
         return Scaffold(
           appBar: AppBar(
@@ -117,6 +114,16 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
               onPressed: () => Navigator.of(context).pop(),
             ),
             actions: [
+              IconButton(
+                tooltip: habit.paused ? s.resumeHabit : s.pauseHabit,
+                icon: Icon(
+                  habit.paused
+                      ? Icons.play_circle_outline_rounded
+                      : Icons.pause_circle_outline_rounded,
+                  color: habit.paused ? palette.warning : palette.textMuted,
+                ),
+                onPressed: () => widget.state.togglePauseHabit(habit.id),
+              ),
               IconButton(
                 tooltip: s.skipAction,
                 icon: Icon(
@@ -127,9 +134,15 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
                   final prev =
                       await widget.state.toggleSkipHabit(habit, selectedDate);
                   if (prev == null && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(s.freezeQuotaReached)),
-                    );
+                    ScaffoldMessenger.of(context)
+                      ..clearSnackBars()
+                      ..showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 3),
+                          persist: false,
+                          content: Text(s.freezeQuotaReached),
+                        ),
+                      );
                   }
                 },
               ),
@@ -150,7 +163,20 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
               PopupMenuButton<String>(
                 color: palette.cardElevated,
                 onSelected: (value) async {
-                  if (value == 'archive') {
+                  if (value == 'snooze') {
+                    await widget.state.snoozeHabitToTomorrow(habit, selectedDate);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                        ..clearSnackBars()
+                        ..showSnackBar(
+                          SnackBar(
+                            duration: const Duration(seconds: 3),
+                            persist: false,
+                            content: Text(s.snoozedDone),
+                          ),
+                        );
+                    }
+                  } else if (value == 'archive') {
                     await widget.state.toggleArchiveHabit(habit.id);
                     if (context.mounted) Navigator.of(context).pop();
                   } else if (value == 'delete') {
@@ -329,6 +355,40 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
                             ),
                           ],
                         ),
+                        if (habit.category.isNotEmpty || habit.paused || stats.nextDueDate != null) ...[
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              if (habit.category.isNotEmpty)
+                                _MiniBadge(
+                                  text: s.categoryName(habit.category),
+                                  color: palette.primaryAccent,
+                                ),
+                              if (habit.paused)
+                                _MiniBadge(
+                                  text: s.pausedBadge,
+                                  color: palette.warning,
+                                ),
+                              if (stats.nextDueDate != null)
+                                _MiniBadge(
+                                  text: s.nextDueLabel(
+                                    stats.nextDueDate,
+                                    stats.overdueDays,
+                                    widget.state.logicalToday(),
+                                  ),
+                                  color: stats.overdueDays > 0
+                                      ? palette.danger
+                                      : palette.tealAccent,
+                                ),
+                              _MiniBadge(
+                                text: '${s.habitScoreLabel}: ${stats.habitScore}%',
+                                color: habit.color,
+                              ),
+                            ],
+                          ),
+                        ],
                         if (habit.hasReminder) ...[
                           const SizedBox(height: 4),
                           Row(
@@ -341,10 +401,9 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
                               const SizedBox(width: 6),
                               Text(
                                 s.remindersAt(
-                                  s.formatTime(
-                                    habit.reminderHour!,
-                                    habit.reminderMinute!,
-                                  ),
+                                  habit.allReminders
+                                      .map((r) => s.formatTime(r.$1, r.$2))
+                                      .join(' · '),
                                 ),
                                 style: TextStyle(
                                   color: palette.textSecondary,
@@ -381,6 +440,32 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
                 ],
               ),
               const SizedBox(height: 20),
+
+              // Best / Weakest weekday insights for this habit
+              if (stats.bestWeekday != null) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: _MiniInsightCard(
+                        label: s.bestDayLabel,
+                        value: s.weekdayFullName(stats.bestWeekday!),
+                        color: palette.tealAccent,
+                      ),
+                    ),
+                    if (stats.weakestWeekday != null) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _MiniInsightCard(
+                          label: s.weakestDayLabel,
+                          value: s.weekdayFullName(stats.weakestWeekday!),
+                          color: palette.warning,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
 
               // Daily Note Card
               Material(
@@ -824,3 +909,77 @@ class _SquareStatCard extends StatelessWidget {
     );
   }
 }
+
+class _MiniBadge extends StatelessWidget {
+  const _MiniBadge({required this.text, required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniInsightCard extends StatelessWidget {
+  const _MiniInsightCard({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: palette.cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.30)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            value,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+

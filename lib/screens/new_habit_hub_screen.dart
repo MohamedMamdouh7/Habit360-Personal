@@ -491,6 +491,7 @@ class _PresetTile extends StatelessWidget {
           : s.repeatEveryDay,
       HabitScheduleType.weekly => s.weeklyGoalLabel(preset.targetPerPeriod),
       HabitScheduleType.monthly => s.monthlyGoalLabel(preset.targetPerPeriod),
+      HabitScheduleType.interval => s.t('Interval', 'كل فترة'),
     };
 
     return Padding(

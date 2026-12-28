@@ -164,12 +164,15 @@ class Do7aSyncService {
     } catch (_) {}
   }
 
-  static Future<bool> writeLocalSummary(String jsonContent) async {
+  static Future<bool> writeLocalSummary(
+    String jsonContent, {
+    String fileName = Do7aSummary.fileName,
+  }) async {
     if (!_isAndroid) return false;
     try {
       final ok = await _channel
           .invokeMethod<bool>('writeLocalSummary', {
-            'fileName': Do7aSummary.fileName,
+            'fileName': fileName,
             'content': jsonContent,
           })
           .timeout(const Duration(seconds: 5));

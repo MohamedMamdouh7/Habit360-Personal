@@ -1,21 +1,25 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/habit_icons.dart';
 import '../l10n/app_strings.dart';
+import '../l10n/app_strings_v2.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/completion_bar_chart.dart';
+import '../widgets/share_stats_card.dart';
 import '../widgets/streak_calendar.dart';
 import 'habit_detail_screen.dart';
 
 /// Habit360-inspired Statistics Screen:
-/// - Overall KPI strip (Completion %, Perfect days, Total check-ins)
-/// - Week-over-week comparison card
-/// - Monthly connected Streak Calendar
-/// - Consistency Heatmap (last 16 weeks)
+/// - Overall KPI strip (Completion %, Avg Habit Score, Perfect days, Check-ins)
+/// - Shareable Achievement Card button
+/// - Week-over-week & Month-over-month comparisons
+/// - Best & Weakest weekday insights
+/// - Combined Quit savings + Top Slip Triggers
+/// - Monthly connected Streak Calendar + 16w/365d Consistency Heatmap
 /// - Streak Milestones badges (7, 21, 30, 100 days)
 /// - Vertical capsule "Habits completion graph" with habit icons
-/// - Per-habit progress breakdown cards
+/// - Per-habit progress breakdown cards with Habit Score %
 class StatisticsScreen extends StatefulWidget {
   const StatisticsScreen({super.key, required this.state});
 
@@ -28,6 +32,7 @@ class StatisticsScreen extends StatefulWidget {
 class _StatisticsScreenState extends State<StatisticsScreen> {
   DateTime _visibleMonth =
       DateTime(DateTime.now().year, DateTime.now().month, 1);
+  bool _fullYearHeatmap = false;
 
   void _openHabitDetail(Habit habit) {
     Navigator.of(context).push(
@@ -46,11 +51,21 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     final s = AppStrings.of(context);
     final active = widget.state.activeHabits;
     final overallPct = (widget.state.overallCompletionRate * 100).round();
+    final avgScore = widget.state.averageHabitScore;
     final perfectDays = widget.state.perfectDaysInMonth(_visibleMonth);
     final totalCheckIns = widget.state.totalCheckInsAllHabits;
     final thisWeekPct = (widget.state.thisWeekCompletionRate * 100).round();
     final lastWeekPct = (widget.state.lastWeekCompletionRate * 100).round();
     final weekDelta = thisWeekPct - lastWeekPct;
+    final prevMonth = DateTime(_visibleMonth.year, _visibleMonth.month - 1, 1);
+    final thisMonthPct =
+        (widget.state.monthCompletionRate(_visibleMonth) * 100).round();
+    final lastMonthPct =
+        (widget.state.monthCompletionRate(prevMonth) * 100).round();
+    final (bestDay, weakDay) = widget.state.overallWeekdayInsights;
+    final totalMoneySaved = widget.state.totalMoneySavedAllHabits;
+    final totalMinsSaved = widget.state.totalMinutesSavedAllHabits;
+    final triggerCounts = widget.state.slipTriggerCounts();
     final bestOverall = widget.state.bestOverallStreak;
 
     return SafeArea(
@@ -58,17 +73,29 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
         children: [
-          Center(
-            child: Text(
-              s.statistics,
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 21,
-                fontWeight: FontWeight.w700,
+          Row(
+            children: [
+              const SizedBox(width: 40),
+              Expanded(
+                child: Center(
+                  child: Text(
+                    s.statistics,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 21,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               ),
-            ),
+              IconButton(
+                tooltip: s.shareCardBtn,
+                icon: Icon(Icons.share_rounded, color: palette.tealAccent),
+                onPressed: () => showShareStatsSheet(context, widget.state),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
           // Summary KPI row
           Row(
@@ -80,7 +107,15 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   accent: palette.tealAccent,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _KpiTile(
+                  value: '$avgScore%',
+                  label: s.avgHabitScore,
+                  accent: const Color(0xFF38A5FF),
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: _KpiTile(
                   value: '$perfectDays',
@@ -88,7 +123,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   accent: palette.warning,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: _KpiTile(
                   value: '$totalCheckIns',
@@ -99,6 +134,220 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
             ],
           ),
           const SizedBox(height: 14),
+
+          // Weekday insights card
+          if (bestDay != null) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(
+                color: palette.cardBg,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.weekdayInsightsTitle,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: palette.tealAccent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.bestDayLabel,
+                                style: TextStyle(
+                                  color: palette.tealAccent,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                s.weekdayFullName(bestDay),
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (weakDay != null) ...[
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: palette.warning.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.weakestDayLabel,
+                                  style: TextStyle(
+                                    color: palette.warning,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  s.weekdayFullName(weakDay),
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Combined Quit Savings + Top Slip Triggers
+          if (totalMoneySaved > 0 || totalMinsSaved > 0 || triggerCounts.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(16),
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(
+                color: palette.cardBg,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: palette.tealAccent.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.savings_outlined,
+                          color: palette.tealAccent, size: 20),
+                      const SizedBox(width: 8),
+                      Text(
+                        s.combinedQuitSavings,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (totalMoneySaved > 0 || totalMinsSaved > 0) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      [
+                        if (totalMoneySaved > 0)
+                          s.moneyEgp(totalMoneySaved.toStringAsFixed(0)),
+                        if (totalMinsSaved > 0) s.minutesShort(totalMinsSaved),
+                      ].join('  ·  '),
+                      style: TextStyle(
+                        color: palette.tealAccent,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                  if (triggerCounts.isNotEmpty) ...[
+                    const Divider(height: 18),
+                    Text(
+                      s.slipTriggersChartTitle,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: (triggerCounts.entries.toList()
+                            ..sort((a, b) => b.value.compareTo(a.value)))
+                          .map((e) => Chip(
+                                avatar: CircleAvatar(
+                                  backgroundColor:
+                                      palette.danger.withValues(alpha: 0.22),
+                                  child: Text(
+                                    '${e.value}',
+                                    style: TextStyle(
+                                      color: palette.danger,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                label: Text(s.slipTriggerName(e.key)),
+                              ))
+                          .toList(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+
+          // Month vs Month comparison
+          Container(
+            padding: const EdgeInsets.all(16),
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: palette.cardBg,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.monthlyComparison,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _WeekCompareBar(
+                  label: s.thisMonth,
+                  pct: thisMonthPct,
+                  color: palette.tealAccent,
+                ),
+                const SizedBox(height: 8),
+                _WeekCompareBar(
+                  label: s.lastMonth,
+                  pct: lastMonthPct,
+                  color: palette.primaryAccent,
+                ),
+              ],
+            ),
+          ),
 
           // Week-over-week comparison card
           Container(
@@ -380,8 +629,12 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // GitHub-style Consistency Heatmap (last 16 weeks)
-          _ConsistencyHeatmap(state: widget.state),
+          // GitHub-style Consistency Heatmap (16 weeks / full 365-day year toggle)
+          _ConsistencyHeatmap(
+            state: widget.state,
+            fullYear: _fullYearHeatmap,
+            onToggle: (v) => setState(() => _fullYearHeatmap = v),
+          ),
           const SizedBox(height: 14),
 
           // Vertical Capsule Habits Completion Graph
@@ -442,7 +695,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${s.bestStreak}: ${s.streakDays(stats.bestStreak)} · ${stats.totalCompletions}×',
+                                    '${s.habitScoreLabel}: ${stats.habitScore}% · ${s.bestStreak}: ${s.streakDays(stats.bestStreak)} · ${stats.totalCompletions}×',
                                     style: TextStyle(
                                       color: palette.textSecondary,
                                       fontSize: 12,
@@ -543,19 +796,25 @@ class _WeekCompareBar extends StatelessWidget {
 }
 
 class _ConsistencyHeatmap extends StatelessWidget {
-  const _ConsistencyHeatmap({required this.state});
+  const _ConsistencyHeatmap({
+    required this.state,
+    required this.fullYear,
+    required this.onToggle,
+  });
 
   final AppState state;
+  final bool fullYear;
+  final ValueChanged<bool> onToggle;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final s = AppStrings.of(context);
-    final today = dateOnly(DateTime.now());
-    const weeks = 16;
+    final today = state.logicalToday();
+    final weeks = fullYear ? 52 : 16;
     final endWeekStart =
         startOfWeek(today, firstDayOfWeek: state.firstDayOfWeek);
-    final firstDay = endWeekStart.subtract(const Duration(days: (weeks - 1) * 7));
+    final firstDay = endWeekStart.subtract(Duration(days: (weeks - 1) * 7));
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -566,13 +825,31 @@ class _ConsistencyHeatmap extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            s.yearHeatmap,
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
-            ),
+          Row(
+            children: [
+              Text(
+                s.yearHeatmap,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                segments: [
+                  ButtonSegment(value: false, label: Text(s.weeks16Label)),
+                  ButtonSegment(value: true, label: Text(s.fullYearLabel)),
+                ],
+                selected: {fullYear},
+                onSelectionChanged: (set) => onToggle(set.first),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           SingleChildScrollView(

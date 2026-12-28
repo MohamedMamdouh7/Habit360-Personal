@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../l10n/app_strings.dart';
+import '../l10n/app_strings_v2.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -26,7 +27,7 @@ class _TodayScreenState extends State<TodayScreen> {
   int _confettiKey = 0;
 
   String _headerTitle(AppStrings s, DateTime selected) {
-    final today = dateOnly(DateTime.now());
+    final today = widget.state.logicalToday();
     final diff = selected.difference(today).inDays;
     if (diff == 0) return s.today;
     if (diff == -1) return s.yesterday;
@@ -53,15 +54,19 @@ class _TodayScreenState extends State<TodayScreen> {
     final palette = context.palette;
     final s = AppStrings.of(context);
     final selected = state.selectedDate;
-    final today = dateOnly(DateTime.now());
+    final today = state.logicalToday();
     final isToday = formatDateKey(selected) == formatDateKey(today);
     final onLightSky = state.starryNightEnabled && palette.isLight;
     final headerTextColor = onLightSky ? Colors.white : palette.textPrimary;
+    final isWide = MediaQuery.sizeOf(context).width >= 720;
 
     final allForDay = state.habitsForDate(
       selected,
       timeFilter: state.selectedTimeFilter,
+      categoryFilter: state.selectedCategoryFilter,
     );
+    final overdueHabits = isToday ? state.overdueIntervalHabits : const <Habit>[];
+    final overdueTodos = isToday ? state.overdueTodos : const <TodoTask>[];
     final pending = allForDay
         .where((h) =>
             !state.isCompletedOnDate(h, selected) &&
@@ -78,6 +83,7 @@ class _TodayScreenState extends State<TodayScreen> {
     final pendingTodosCount = state.pendingTodos.length;
     final topPadding = MediaQuery.paddingOf(context).top;
     final headerHeight = topPadding + 168;
+    final onVacation = state.isOnVacationOnDate(selected);
 
     return Stack(
       children: [
@@ -183,6 +189,29 @@ class _TodayScreenState extends State<TodayScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 108),
                 children: [
+                  if (onVacation) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: HabitCard.freezeColor.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: HabitCard.freezeColor.withValues(alpha: 0.40),
+                        ),
+                      ),
+                      child: Text(
+                        s.vacationBanner,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: HabitCard.freezeColor,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+
                   // Habit360 Quick Companion Cards (Focus Session & To-Dos)
                   if (state.showFocusCard || state.showTodosCard) ...[
                     Row(
@@ -228,7 +257,54 @@ class _TodayScreenState extends State<TodayScreen> {
 
                   // Time-of-day filter chips
                   _TimeFilterBar(state: state),
+                  const SizedBox(height: 8),
+                  // Category filter chips
+                  _CategoryFilterBar(state: state),
                   const SizedBox(height: 12),
+
+                  // Overdue banner (interval habits + overdue todos)
+                  if (overdueHabits.isNotEmpty || overdueTodos.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: palette.danger.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: palette.danger.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.schedule_rounded,
+                            color: palette.danger,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '${s.overdueSectionTitle}: ${overdueHabits.length} ${s.navHabits} · ${overdueTodos.length} ${s.todosTitle}',
+                              style: TextStyle(
+                                color: palette.danger,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (overdueTodos.isNotEmpty)
+                            TextButton(
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => TodosScreen(state: state),
+                                ),
+                              ),
+                              child: Text(s.todosTitle),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
 
                   // Daily motivational quote card (Habit360 signature)
                   if (state.showDailyQuote) ...[
@@ -287,10 +363,27 @@ class _TodayScreenState extends State<TodayScreen> {
                       ),
                     ],
 
-                    // Pending habits grouped by time of day
+                    // Pending habits grouped by time of day (responsive 2-col on tablet)
                     if (pending.isNotEmpty) ...[
                       if (state.selectedTimeFilter == null)
-                        ..._buildGroupedPending(context, pending, selected)
+                        ..._buildGroupedPending(context, pending, selected, isWide)
+                      else if (isWide)
+                        Wrap(
+                          spacing: 12,
+                          children: pending
+                              .map((h) => SizedBox(
+                                    width:
+                                        (MediaQuery.sizeOf(context).width - 44) / 2,
+                                    child: HabitCard(
+                                      habit: h,
+                                      date: selected,
+                                      state: state,
+                                      onCompleted: () => _checkCelebration(selected),
+                                      onTapCard: () => _openDetail(context, h),
+                                    ),
+                                  ))
+                              .toList(),
+                        )
                       else ...[
                         ...pending.map(
                           (h) => HabitCard(
@@ -365,6 +458,7 @@ class _TodayScreenState extends State<TodayScreen> {
     BuildContext context,
     List<Habit> pending,
     DateTime selected,
+    bool isWide,
   ) {
     final palette = context.palette;
     final s = AppStrings.of(context);
@@ -404,16 +498,39 @@ class _TodayScreenState extends State<TodayScreen> {
           ),
         ),
       );
-      for (final h in items) {
+      if (isWide) {
+        final cardW = (MediaQuery.sizeOf(context).width - 44) / 2;
         widgets.add(
-          HabitCard(
-            habit: h,
-            date: selected,
-            state: widget.state,
-            onCompleted: () => _checkCelebration(selected),
-            onTapCard: () => _openDetail(context, h),
+          Wrap(
+            spacing: 12,
+            children: items
+                .map(
+                  (h) => SizedBox(
+                    width: cardW,
+                    child: HabitCard(
+                      habit: h,
+                      date: selected,
+                      state: widget.state,
+                      onCompleted: () => _checkCelebration(selected),
+                      onTapCard: () => _openDetail(context, h),
+                    ),
+                  ),
+                )
+                .toList(),
           ),
         );
+      } else {
+        for (final h in items) {
+          widgets.add(
+            HabitCard(
+              habit: h,
+              date: selected,
+              state: widget.state,
+              onCompleted: () => _checkCelebration(selected),
+              onTapCard: () => _openDetail(context, h),
+            ),
+          );
+        }
       }
     }
     return widgets;
@@ -606,3 +723,58 @@ class _EmptyDayCard extends StatelessWidget {
     );
   }
 }
+
+class _CategoryFilterBar extends StatelessWidget {
+  const _CategoryFilterBar({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final s = AppStrings.of(context);
+    final categories = <String?>[null, ...state.allUsedCategories];
+
+    return SizedBox(
+      height: 32,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: categories.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 6),
+        itemBuilder: (context, i) {
+          final cat = categories[i];
+          final selected = state.selectedCategoryFilter == cat;
+          final label = cat == null ? s.allCategories : s.categoryName(cat);
+          return GestureDetector(
+            onTap: () => state.setCategoryFilter(cat),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected
+                    ? palette.tealAccent.withValues(alpha: 0.22)
+                    : palette.cardBg.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: selected
+                      ? palette.tealAccent
+                      : palette.divider.withValues(alpha: 0.5),
+                ),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected ? palette.tealAccent : palette.textSecondary,
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+

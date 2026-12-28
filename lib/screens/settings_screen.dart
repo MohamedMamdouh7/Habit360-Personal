@@ -8,9 +8,12 @@ import 'package:share_plus/share_plus.dart';
 import '../data/do7a_sync_service.dart';
 import '../data/habit_icons.dart';
 import '../l10n/app_strings.dart';
+import '../l10n/app_strings_v2.dart';
+import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import 'pin_lock_screen.dart';
+import 'trash_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.state});
@@ -223,13 +226,98 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                  const Divider(height: 12),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: state.compactView,
+                    activeThumbColor: palette.tealAccent,
+                    onChanged: state.setCompactView,
+                    secondary: Icon(
+                      Icons.view_agenda_outlined,
+                      color: palette.tealAccent,
+                    ),
+                    title: Text(
+                      s.compactViewLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 12),
+                  Text(
+                    s.fontScaleLabel,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      (AppFontScale.small, s.fontSmall),
+                      (AppFontScale.medium, s.fontMedium),
+                      (AppFontScale.large, s.fontLarge),
+                    ].map((item) {
+                      return Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: _LangOption(
+                            label: item.$2,
+                            selected: state.fontScale == item.$1,
+                            onTap: () => state.setFontScale(item.$1),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const Divider(height: 18),
+                  Text(
+                    s.navTabsLabel,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ('habits', s.navHabits),
+                      ('stats', s.navStats),
+                    ].map((item) {
+                      final (id, label) = item;
+                      final visible = state.visibleNavTabs.contains(id);
+                      return FilterChip(
+                        label: Text(label),
+                        selected: visible,
+                        onSelected: (sel) {
+                          final next = List<String>.from(state.visibleNavTabs);
+                          if (sel && !next.contains(id)) {
+                            final settingsIdx = next.indexOf('settings');
+                            if (settingsIdx != -1) {
+                              next.insert(settingsIdx, id);
+                            } else {
+                              next.add(id);
+                            }
+                          } else if (!sel) {
+                            next.remove(id);
+                          }
+                          state.setVisibleNavTabs(next);
+                        },
+                      );
+                    }).toList(),
+                  ),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 18),
 
-          // --- Today Screen Customization & First Day of Week ---
+          // --- Today Screen Customization, Day Reset Hour, Vacation Mode & First Day of Week ---
           _SectionLabel(s.customizeToday),
           Material(
             color: palette.cardBg,
@@ -278,6 +366,72 @@ class SettingsScreen extends StatelessWidget {
                     ],
                   ),
                   const Divider(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.dayResetHourLabel,
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              s.dayResetHourDesc,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      DropdownButton<int>(
+                        value: state.dayResetHour,
+                        dropdownColor: palette.cardElevated,
+                        underline: const SizedBox.shrink(),
+                        items: List.generate(7, (h) {
+                          return DropdownMenuItem(
+                            value: h,
+                            child: Text(s.formatTime(h, 0)),
+                          );
+                        }),
+                        onChanged: (v) {
+                          if (v != null) state.setDayResetHour(v);
+                        },
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 16),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: state.vacationModeEnabled,
+                    activeThumbColor: const Color(0xFF56CCF2),
+                    onChanged: (v) => state.setVacationMode(v),
+                    secondary: const Icon(
+                      Icons.beach_access_outlined,
+                      color: Color(0xFF56CCF2),
+                    ),
+                    title: Text(
+                      s.vacationModeTitle,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.vacationModeDesc,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 12),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     value: state.showFocusCard,
@@ -304,7 +458,56 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: state.hapticsEnabled,
+                    activeThumbColor: palette.tealAccent,
+                    onChanged: state.setHapticsEnabled,
+                    title: Text(
+                      s.hapticsLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: state.soundEnabled,
+                    activeThumbColor: palette.tealAccent,
+                    onChanged: state.setSoundEnabled,
+                    title: Text(
+                      s.soundLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                   const Divider(height: 12),
+                  Text(
+                    s.hiddenCategoriesLabel,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: state.allUsedCategories.map((cat) {
+                      final isHidden = state.hiddenCategories.contains(cat);
+                      return FilterChip(
+                        label: Text(s.categoryName(cat)),
+                        selected: isHidden,
+                        selectedColor: palette.danger.withValues(alpha: 0.20),
+                        onSelected: (_) => state.toggleHiddenCategory(cat),
+                      );
+                    }).toList(),
+                  ),
+                  const Divider(height: 16),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     value: state.freezeQuotaEnabled,
@@ -651,13 +854,74 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                  const Divider(height: 10),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: state.quietHoursEnabled,
+                    activeThumbColor: palette.primaryAccent,
+                    onChanged: (v) => state.setQuietHours(enabled: v),
+                    secondary: Icon(
+                      Icons.bedtime_outlined,
+                      color: palette.primaryAccent,
+                    ),
+                    title: Text(
+                      s.quietHoursLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
+                    ),
+                    subtitle: Text(
+                      state.quietHoursEnabled
+                          ? '${s.formatTime(state.quietStartHour, 0)} → ${s.formatTime(state.quietEndHour, 0)}'
+                          : s.quietHoursDesc,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  if (state.quietHoursEnabled)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: context,
+                              initialTime:
+                                  TimeOfDay(hour: state.quietStartHour, minute: 0),
+                            );
+                            if (picked != null) {
+                              await state.setQuietHours(startHour: picked.hour);
+                            }
+                          },
+                          child: Text(s.formatTime(state.quietStartHour, 0)),
+                        ),
+                        const Text('→'),
+                        TextButton(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: context,
+                              initialTime:
+                                  TimeOfDay(hour: state.quietEndHour, minute: 0),
+                            );
+                            if (picked != null) {
+                              await state.setQuietHours(endHour: picked.hour);
+                            }
+                          },
+                          child: Text(s.formatTime(state.quietEndHour, 0)),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 18),
 
-          // --- Offline Data, Auto Backup, CSV & JSON File Backup ---
+          // --- Offline Data, Trash, Auto Backup, CSV & Encrypted JSON Backup ---
           _SectionLabel(s.dataBackup),
           Material(
             color: palette.cardBg,
@@ -665,7 +929,38 @@ class SettingsScreen extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
-                // Auto Local Backup row
+                // Recently Deleted Trash row
+                ListTile(
+                  leading: Icon(
+                    Icons.delete_sweep_outlined,
+                    color: palette.danger,
+                  ),
+                  title: Text(
+                    s.trashTitle,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${state.trashItems.length}',
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: palette.textMuted,
+                  ),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TrashScreen(state: state),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                // Auto Local Backup row with preview & restore
                 ListTile(
                   leading: Icon(
                     Icons.backup_outlined,
@@ -686,21 +981,28 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ),
                   trailing: Wrap(
-                    spacing: 4,
+                    spacing: 2,
                     children: [
                       TextButton(
                         onPressed: () async {
                           await state.performAutoBackup();
                           if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(s.autoBackupDone)),
-                            );
+                            ScaffoldMessenger.of(context)
+                              ..clearSnackBars()
+                              ..showSnackBar(
+                                SnackBar(
+                                  duration: const Duration(seconds: 3),
+                                  persist: false,
+                                  content: Text(s.autoBackupDone),
+                                ),
+                              );
                           }
                         },
                         child: Text(s.backupNow),
                       ),
                     ],
                   ),
+                  onTap: () => _previewAndRestoreAutoBackup(context),
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
@@ -973,6 +1275,29 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ],
                 const Divider(height: 1, indent: 16, endIndent: 16),
+                SwitchListTile.adaptive(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                  value: state.do7aIncludeExtended,
+                  activeThumbColor: palette.tealAccent,
+                  onChanged: state.setDo7aIncludeExtended,
+                  title: Text(
+                    s.do7aExtendedToggle,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    s.do7aExtendedDesc,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
                 // Share / Copy habits360_summary.json
                 ListTile(
                   leading: Icon(
@@ -1124,8 +1449,116 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _previewAndRestoreAutoBackup(BuildContext context) async {
+    final s = AppStrings.of(context);
+    final palette = context.palette;
+    final preview = await state.previewAutoBackup();
+    if (!context.mounted) return;
+    if (preview == null) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 3),
+            persist: false,
+            content: Text(s.autoBackupNever),
+          ),
+        );
+      return;
+    }
+    final dateStr = preview.exportedAt?.split('T').first ?? '—';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: palette.cardBg,
+        title: Text(s.autoBackupTitle, style: TextStyle(color: palette.textPrimary)),
+        content: Text(
+          '${s.lastBackupLabel(dateStr)}\n${s.navHabits}: ${preview.habitCount} · ${s.todosTitle}: ${preview.todoCount}',
+          style: TextStyle(color: palette.textSecondary, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.restoreAutoBackupBtn),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      final ok = await state.restoreAutoBackup();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 3),
+              persist: false,
+              content: Text(ok ? s.importSuccess : s.importFailed),
+            ),
+          );
+      }
+    }
+  }
+
+  Future<String?> _askPasswordDialog(
+    BuildContext context, {
+    required String title,
+    required String hint,
+  }) async {
+    final palette = context.palette;
+    final s = AppStrings.of(context);
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: palette.cardBg,
+        title: Text(title, style: TextStyle(color: palette.textPrimary, fontSize: 16)),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          style: TextStyle(color: palette.textPrimary),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(color: palette.textMuted),
+            filled: true,
+            fillColor: palette.scaffoldBg,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(''),
+            child: Text(s.t('Skip', 'بدون')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text),
+            child: Text(s.save),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
   Future<void> _exportJsonFile(BuildContext context) async {
-    final jsonText = state.exportBackupJson();
+    final s = AppStrings.of(context);
+    final password = await _askPasswordDialog(
+      context,
+      title: s.encryptBackupTitle,
+      hint: s.passwordHint,
+    );
+    if (password == null || !context.mounted) return;
+    final jsonText = state.exportBackupJson(
+      password: password.isEmpty ? null : password,
+    );
     if (kIsWeb) {
       await _showExportDialog(context);
       return;
@@ -1157,11 +1590,27 @@ class SettingsScreen extends StatelessWidget {
       );
       if (files.isEmpty) return;
       final raw = await files.first.xFile.readAsString();
-      final ok = await state.importBackupJson(raw);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ok ? s.importSuccess : s.importFailed)),
+      final preview = state.previewBackupJson(raw);
+      String? password;
+      if (preview?.isEncrypted == true && context.mounted) {
+        password = await _askPasswordDialog(
+          context,
+          title: s.enterPasswordTitle,
+          hint: s.passwordHint,
         );
+        if (password == null || password.isEmpty) return;
+      }
+      final ok = await state.importBackupJson(raw, password: password);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 3),
+              persist: false,
+              content: Text(ok ? s.importSuccess : s.importFailed),
+            ),
+          );
       }
     } catch (_) {
       if (context.mounted) {

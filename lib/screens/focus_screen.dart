@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../l10n/app_strings.dart';
+import '../l10n/app_strings_v2.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -10,7 +11,8 @@ import '../theme/app_theme.dart';
 enum _FocusPhase { focus, shortBreak, longBreak }
 
 /// Habit360-inspired Pomodoro Focus Timer with glowing circular ring,
-/// session naming, optional linked habit (auto-completes on finish), and history.
+/// session naming, optional linked habit (auto-adds minutes for minute-habits
+/// or auto-completes check-off habits), zen mode, and stats.
 class FocusScreen extends StatefulWidget {
   const FocusScreen({super.key, required this.state});
 
@@ -61,7 +63,7 @@ class _FocusScreenState extends State<FocusScreen> {
   }
 
   void _toggleStartPause() {
-    HapticFeedback.lightImpact();
+    widget.state.triggerHaptic();
     if (_running) {
       _timer?.cancel();
       setState(() => _running = false);
@@ -96,7 +98,12 @@ class _FocusScreenState extends State<FocusScreen> {
   }
 
   Future<void> _onTimerComplete() async {
-    HapticFeedback.heavyImpact();
+    widget.state.triggerHaptic(heavy: true);
+    if (widget.state.soundEnabled) {
+      try {
+        SystemSound.play(SystemSoundType.alert);
+      } catch (_) {}
+    }
     final s = AppStrings.of(context);
     if (_phase == _FocusPhase.focus) {
       final session = FocusSession(
@@ -106,21 +113,19 @@ class _FocusScreenState extends State<FocusScreen> {
         completedAt: DateTime.now(),
         linkedHabitId: _linkedHabitId,
       );
+      // Automatically adds minutes to minute-quantified habits or marks check-off habits done!
       await widget.state.logFocusSession(session);
-
-      if (_linkedHabitId != null) {
-        final matches =
-            widget.state.habits.where((h) => h.id == _linkedHabitId);
-        if (matches.isNotEmpty) {
-          await widget.state
-              .markHabitDone(matches.first, dateOnly(DateTime.now()));
-        }
-      }
     }
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.focusComplete)),
-      );
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 3),
+            persist: false,
+            content: Text(s.focusComplete),
+          ),
+        );
       setState(() => _remainingSeconds = _phaseTotalSeconds);
     }
   }
@@ -512,9 +517,21 @@ class _FocusScreenState extends State<FocusScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Text(
+                  s.focusAutoCreditNote,
+                  style: TextStyle(
+                    color: palette.tealAccent,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
 
-              // Focus totals
+              // Focus totals (Today / Week / Month / All)
               Row(
                 children: [
                   Expanded(
@@ -524,7 +541,27 @@ class _FocusScreenState extends State<FocusScreen> {
                       color: const Color(0xFF38A5FF),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _FocusStatCard(
+                      label: s.focusWeekLabel,
+                      value: s.minutesShort(widget.state.focusMinutesThisWeek),
+                      color: palette.primaryAccent,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _FocusStatCard(
+                      label: s.focusMonthLabel,
+                      value: s.minutesShort(widget.state.focusMinutesThisMonth),
+                      color: palette.warning,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: _FocusStatCard(
                       label: s.totalFocusAll,
@@ -534,6 +571,47 @@ class _FocusScreenState extends State<FocusScreen> {
                   ),
                 ],
               ),
+              if (widget.state.topFocusedHabitId != null) ...[
+                Builder(builder: (context) {
+                  final match = widget.state.habits.where(
+                    (h) => h.id == widget.state.topFocusedHabitId,
+                  );
+                  if (match.isEmpty) return const SizedBox.shrink();
+                  return Container(
+                    margin: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.cardBg,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.emoji_events_rounded,
+                          color: palette.warning,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${s.focusTopHabitLabel}: ${match.first.title}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
 
               if (recent.isNotEmpty) ...[
                 const SizedBox(height: 20),
