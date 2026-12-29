@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_habit_tracker/data/do7a_sync_service.dart';
 import 'package:my_habit_tracker/main.dart';
 import 'package:my_habit_tracker/models/habit.dart';
+import 'package:my_habit_tracker/screens/focus_screen.dart';
 import 'package:my_habit_tracker/state/app_state.dart';
 import 'package:my_habit_tracker/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -504,5 +505,35 @@ void main() {
     // Undoing one completion brings it back immediately for the rest of the week
     await state.toggleHabitDateDirect(weekly, DateTime(2026, 12, 27));
     expect(state.habitsForDate(DateTime(2026, 12, 28)).any((h) => h.id == 'w_twice'), isTrue);
+  });
+
+  testWidgets(
+      'FocusScreen keeps timer clock LTR (minutes left, seconds right) in Arabic RTL for normal and Zen modes',
+      (WidgetTester tester) async {
+    final state = AppState();
+    await state.load();
+    await state.setLocale(const Locale('ar'));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppThemeMode.dark),
+        locale: const Locale('ar'),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: FocusScreen(state: state),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    final normalClock = tester.widget<Text>(find.text('25 : 00'));
+    expect(normalClock.textDirection, TextDirection.ltr);
+
+    // Switch to Zen mode and verify its clock is also forced LTR
+    await tester.tap(find.byIcon(Icons.fullscreen_rounded));
+    await tester.pump(const Duration(milliseconds: 250));
+
+    final zenClock = tester.widget<Text>(find.text('25 : 00'));
+    expect(zenClock.textDirection, TextDirection.ltr);
   });
 }

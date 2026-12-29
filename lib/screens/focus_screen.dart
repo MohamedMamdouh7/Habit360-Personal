@@ -248,10 +248,14 @@ class _FocusScreenState extends State<FocusScreen> {
                                 child: Center(
                                   child: Text(
                                     _formatClock(_remainingSeconds),
+                                    textDirection: TextDirection.ltr,
                                     style: TextStyle(
                                       color: palette.textPrimary,
                                       fontSize: 48,
                                       fontWeight: FontWeight.w800,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -370,11 +374,15 @@ class _FocusScreenState extends State<FocusScreen> {
                         children: [
                           Text(
                             _formatClock(_remainingSeconds),
+                            textDirection: TextDirection.ltr,
                             style: TextStyle(
                               color: palette.textPrimary,
                               fontSize: 40,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 1.5,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                           const SizedBox(height: 4),
