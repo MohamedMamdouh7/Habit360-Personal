@@ -422,4 +422,87 @@ void main() {
     expect(await rightRestore.importBackupJson(encrypted, password: 'secret123'), isTrue);
     expect(rightRestore.habits.any((h) => h.id == 'plants_fixed'), isTrue);
   });
+
+  test(
+      'Weekly and monthly habits hide on remaining days of the period once quota is met and reappear next period',
+      () async {
+    final state = AppState();
+    await state.load();
+    await state.setFirstDayOfWeek(DateTime.saturday);
+
+    // Monthly habit: 1x/month starting in December 2026
+    final monthly = Habit(
+      id: 'm_once',
+      title: 'Pay bills',
+      iconKey: 'wallet',
+      colorValue: 0xFF00C9A7,
+      goalKind: HabitGoalKind.build,
+      scheduleType: HabitScheduleType.monthly,
+      weekdays: const [1, 2, 3, 4, 5, 6, 7],
+      targetPerPeriod: 1,
+      dailyTargetCount: 1,
+      timeOfDay: TimeOfDayGroup.anytime,
+      createdAt: DateTime(2026, 12, 1),
+    );
+    await state.addHabit(monthly);
+
+    // Before completing, visible in December
+    expect(state.habitsForDate(DateTime(2026, 12, 28)).any((h) => h.id == 'm_once'), isTrue);
+    expect(state.habitsForDate(DateTime(2026, 12, 29)).any((h) => h.id == 'm_once'), isTrue);
+
+    // Snooze to Dec 29, then still complete it on Dec 28 -> must hide on Dec 29..31!
+    await state.snoozeHabitToTomorrow(monthly, DateTime(2026, 12, 28));
+    await state.markHabitDone(monthly, DateTime(2026, 12, 28));
+
+    // Still visible on the day it was completed (for status & undo)
+    expect(state.habitsForDate(DateTime(2026, 12, 28)).any((h) => h.id == 'm_once'), isTrue);
+    // Hidden on all other days of December
+    expect(state.habitsForDate(DateTime(2026, 12, 29)).any((h) => h.id == 'm_once'), isFalse);
+    expect(state.habitsForDate(DateTime(2026, 12, 30)).any((h) => h.id == 'm_once'), isFalse);
+    expect(state.habitsForDate(DateTime(2026, 12, 31)).any((h) => h.id == 'm_once'), isFalse);
+    // Reappears on Jan 1 (next month!)
+    expect(state.habitsForDate(DateTime(2027, 1, 1)).any((h) => h.id == 'm_once'), isTrue);
+    expect(state.isHabitScheduledOnDate(monthly, DateTime(2026, 12, 29)), isFalse);
+    expect(state.isHabitScheduledOnDate(monthly, DateTime(2027, 1, 1)), isTrue);
+    expect(state.nextPeriodStartDate(monthly, DateTime(2026, 12, 28)), DateTime(2027, 1, 1));
+
+    // Weekly habit: 2x/week (week starts Saturday Dec 26, 2026 -> ends Friday Jan 1, 2027)
+    final weekly = Habit(
+      id: 'w_twice',
+      title: 'Gym',
+      iconKey: 'dumbbell',
+      colorValue: 0xFF38A5FF,
+      goalKind: HabitGoalKind.build,
+      scheduleType: HabitScheduleType.weekly,
+      weekdays: const [1, 2, 3, 4, 5, 6, 7],
+      targetPerPeriod: 2,
+      dailyTargetCount: 1,
+      timeOfDay: TimeOfDayGroup.evening,
+      createdAt: DateTime(2026, 12, 26),
+    );
+    await state.addHabit(weekly);
+
+    // 1st completion on Sat Dec 26 -> still visible on Sun Dec 27 (1/2)
+    await state.markHabitDone(weekly, DateTime(2026, 12, 26));
+    expect(state.habitsForDate(DateTime(2026, 12, 27)).any((h) => h.id == 'w_twice'), isTrue);
+
+    // 2nd completion on Sun Dec 27 -> quota met (2/2)!
+    await state.markHabitDone(weekly, DateTime(2026, 12, 27));
+    // Visible on completion days
+    expect(state.habitsForDate(DateTime(2026, 12, 26)).any((h) => h.id == 'w_twice'), isTrue);
+    expect(state.habitsForDate(DateTime(2026, 12, 27)).any((h) => h.id == 'w_twice'), isTrue);
+    // Hidden on Mon Dec 28 .. Fri Jan 1
+    for (var offset = 2; offset <= 6; offset++) {
+      final d = DateTime(2026, 12, 26).add(Duration(days: offset));
+      expect(state.habitsForDate(d).any((h) => h.id == 'w_twice'), isFalse);
+      expect(state.isHabitScheduledOnDate(weekly, d), isFalse);
+    }
+    // Reappears on Saturday Jan 2, 2027 (start of next week!)
+    expect(state.habitsForDate(DateTime(2027, 1, 2)).any((h) => h.id == 'w_twice'), isTrue);
+    expect(state.nextPeriodStartDate(weekly, DateTime(2026, 12, 28)), DateTime(2027, 1, 2));
+
+    // Undoing one completion brings it back immediately for the rest of the week
+    await state.toggleHabitDateDirect(weekly, DateTime(2026, 12, 27));
+    expect(state.habitsForDate(DateTime(2026, 12, 28)).any((h) => h.id == 'w_twice'), isTrue);
+  });
 }

@@ -243,11 +243,14 @@ class AppState extends ChangeNotifier {
 
   Future<void> _rescheduleHabitReminder(Habit habit) async {
     _syncNotificationPolicies();
+    final today = logicalToday();
+    final periodMet = isPeriodGoalMetOn(habit, today);
     await NotificationService.instance.scheduleHabitReminder(
       habit,
       isAr: isAr,
       nextIntervalDue: nextDueDateForHabit(habit),
-      completedToday: isCompletedOnDate(habit, logicalToday()),
+      completedToday: isCompletedOnDate(habit, today) || periodMet,
+      snoozeUntilDate: periodMet ? nextPeriodStartDate(habit, today) : null,
     );
   }
 
@@ -1207,6 +1210,39 @@ class AppState extends ChangeNotifier {
     return formatDateKey(d) == formatDateKey(nextDue);
   }
 
+  bool isPeriodGoalMetOn(Habit habit, DateTime date) {
+    final d = dateOnly(date);
+    return switch (habit.scheduleType) {
+      HabitScheduleType.weekly =>
+        completionsInWeek(habit, d) >= math.max(1, habit.targetPerPeriod),
+      HabitScheduleType.monthly =>
+        completionsInMonth(habit, d) >= math.max(1, habit.targetPerPeriod),
+      _ => false,
+    };
+  }
+
+  DateTime? nextPeriodStartDate(Habit habit, DateTime date) {
+    final d = dateOnly(date);
+    return switch (habit.scheduleType) {
+      HabitScheduleType.weekly =>
+        startOfWeek(d, firstDayOfWeek: _firstDayOfWeek)
+            .add(const Duration(days: 7)),
+      HabitScheduleType.monthly => d.month == 12
+          ? DateTime(d.year + 1, 1, 1)
+          : DateTime(d.year, d.month + 1, 1),
+      _ => null,
+    };
+  }
+
+  bool _isPeriodHabitVisibleOn(Habit habit, DateTime date) {
+    final d = dateOnly(date);
+    // Keep it visible on the exact day(s) it was completed or skipped so the user can see or undo it.
+    if (isCompletedOnDate(habit, d) || isSkippedOnDate(habit, d)) {
+      return true;
+    }
+    return !isPeriodGoalMetOn(habit, d);
+  }
+
   bool isHabitScheduledOnDate(Habit habit, DateTime date) {
     final d = dateOnly(date);
     final key = formatDateKey(d);
@@ -1214,8 +1250,14 @@ class AppState extends ChangeNotifier {
     if (habit.endDate != null && d.isAfter(dateOnly(habit.endDate!))) {
       return false;
     }
+    final handledOnDay =
+        isCompletedOnDate(habit, d) || isSkippedOnDate(habit, d);
+    if (habit.scheduleType == HabitScheduleType.weekly ||
+        habit.scheduleType == HabitScheduleType.monthly) {
+      if (!_isPeriodHabitVisibleOn(habit, d)) return false;
+    }
     if (habit.snoozedToDates.contains(key)) return true;
-    if (habit.snoozedDates.contains(key)) return false;
+    if (!handledOnDay && habit.snoozedDates.contains(key)) return false;
     return switch (habit.scheduleType) {
       HabitScheduleType.daily => habit.weekdays.contains(d.weekday),
       HabitScheduleType.weekly => true,
@@ -1327,8 +1369,10 @@ class AppState extends ChangeNotifier {
         await NotificationService.instance.cancelSmartNudge(habit.id);
         triggerSound();
       }
-      if (habit.scheduleType == HabitScheduleType.interval &&
-          habit.intervalAnchor == IntervalAnchor.lastCompleted) {
+      if ((habit.scheduleType == HabitScheduleType.interval &&
+              habit.intervalAnchor == IntervalAnchor.lastCompleted) ||
+          habit.scheduleType == HabitScheduleType.weekly ||
+          habit.scheduleType == HabitScheduleType.monthly) {
         await _rescheduleHabitReminder(habit);
       }
     }
@@ -1463,6 +1507,12 @@ class AppState extends ChangeNotifier {
       await NotificationService.instance.cancelSmartNudge(habit.id);
       triggerSound();
     }
+    if ((habit.scheduleType == HabitScheduleType.interval &&
+            habit.intervalAnchor == IntervalAnchor.lastCompleted) ||
+        habit.scheduleType == HabitScheduleType.weekly ||
+        habit.scheduleType == HabitScheduleType.monthly) {
+      await _rescheduleHabitReminder(habit);
+    }
     notifyListeners();
     await _persist();
     return prev;
@@ -1494,6 +1544,12 @@ class AppState extends ChangeNotifier {
       habitLogs[key] =
           habit.goalKind == HabitGoalKind.quit ? 1 : habit.dailyTargetCount;
     }
+    if ((habit.scheduleType == HabitScheduleType.interval &&
+            habit.intervalAnchor == IntervalAnchor.lastCompleted) ||
+        habit.scheduleType == HabitScheduleType.weekly ||
+        habit.scheduleType == HabitScheduleType.monthly) {
+      await _rescheduleHabitReminder(habit);
+    }
     notifyListeners();
     await _persist();
   }
@@ -1516,9 +1572,16 @@ class AppState extends ChangeNotifier {
         return false;
       }
       if (h.paused && !isCompletedOnDate(h, d)) return false;
-      if (h.snoozedToDates.contains(key)) return true;
-      if (h.snoozedDates.contains(key)) return false;
       if (h.endDate != null && d.isAfter(dateOnly(h.endDate!))) return false;
+      final handledOnDay = isCompletedOnDate(h, d) || isSkippedOnDate(h, d);
+      // Once a weekly or monthly habit reaches its quota for the period,
+      // hide it on all other days of that period until the next week/month starts.
+      if (h.scheduleType == HabitScheduleType.weekly ||
+          h.scheduleType == HabitScheduleType.monthly) {
+        if (!_isPeriodHabitVisibleOn(h, d)) return false;
+      }
+      if (h.snoozedToDates.contains(key)) return true;
+      if (!handledOnDay && h.snoozedDates.contains(key)) return false;
       return switch (h.scheduleType) {
         HabitScheduleType.daily => h.weekdays.contains(d.weekday),
         HabitScheduleType.weekly => true,
@@ -1840,7 +1903,10 @@ class AppState extends ChangeNotifier {
       habitScore: habitScore,
       bestWeekday: bestDay,
       weakestWeekday: weakDay == bestDay ? null : weakDay,
-      nextDueDate: nextDueDateForHabit(habit, refDate: today),
+      nextDueDate: nextDueDateForHabit(habit, refDate: today) ??
+          (isPeriodGoalMetOn(habit, today)
+              ? nextPeriodStartDate(habit, today)
+              : null),
       overdueDays: overdueDaysForHabit(habit, refDate: today),
     );
   }

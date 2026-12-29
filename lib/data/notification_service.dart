@@ -176,6 +176,7 @@ class NotificationService {
     required bool isAr,
     DateTime? nextIntervalDue,
     bool completedToday = false,
+    DateTime? snoozeUntilDate,
   }) async {
     if (kIsWeb || !_initialized) return;
     await cancelHabitReminder(habit.id);
@@ -219,7 +220,32 @@ class NotificationService {
 
       var slot = 0;
       for (final (hour, minute) in reminders.take(4)) {
-        if (habit.scheduleType == HabitScheduleType.interval) {
+        if (snoozeUntilDate != null &&
+            habit.scheduleType != HabitScheduleType.interval) {
+          // Period goal already met (weekly/monthly): wait until the start of the next period.
+          final target = dateOnly(snoozeUntilDate);
+          final scheduled = _applyQuietHours(
+            tz.TZDateTime(
+              tz.local,
+              target.year,
+              target.month,
+              target.day,
+              hour,
+              minute,
+            ),
+          );
+          if (scheduled.isAfter(tz.TZDateTime.now(tz.local)) && slot < 16) {
+            await _plugin.zonedSchedule(
+              id: baseId + slot++,
+              scheduledDate: scheduled,
+              notificationDetails: details,
+              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              title: habit.title,
+              body: body,
+              payload: habit.id,
+            );
+          }
+        } else if (habit.scheduleType == HabitScheduleType.interval) {
           // Schedule next 4 exact due dates (no spam on off-days!)
           var due = dateOnly(nextIntervalDue ?? habit.createdAt);
           final now = tz.TZDateTime.now(tz.local);

@@ -75,7 +75,7 @@ extension AppStringsV2 on AppStrings {
       return isAr ? 'متأخرة $abs يوم' : 'Overdue ${abs}d';
     }
     return isAr
-        ? 'الموعد القادم: بعد $diff ${diff == 2 ? "يومين" : "أيام"}'
+        ? 'الموعد القادم: بعد $diff ${diff == 2 ? "يومين" : (diff <= 10 ? "أيام" : "يوم")}'
         : 'Next in ${diff}d';
   }
 
