@@ -93,50 +93,55 @@ class WeekStrip extends StatelessWidget {
                   );
                 }
 
-                return GestureDetector(
-                  onTap: () => state.selectDate(day),
-                  behavior: HitTestBehavior.opaque,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        s.weekdayShort(day.weekday),
-                        style: TextStyle(
-                          color: isToday ? palette.tealAccent : labelColor,
-                          fontSize: 11.5,
-                          fontWeight:
-                              isToday ? FontWeight.w700 : FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        width: 36,
-                        height: 36,
-                        alignment: Alignment.center,
-                        decoration: circleDecoration,
-                        child: Text(
-                          '${day.day}',
-                          style: TextStyle(
-                            color: dayTextColor,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () => state.selectDate(day),
+                    behavior: HitTestBehavior.opaque,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            s.weekdayShort(day.weekday),
+                            style: TextStyle(
+                              color: isToday ? palette.tealAccent : labelColor,
+                              fontSize: 11.5,
+                              fontWeight:
+                                  isToday ? FontWeight.w700 : FontWeight.w500,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 5),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        width: isSelected ? 14 : 0,
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: useWhiteHeaderText
-                              ? Colors.white
-                              : palette.textPrimary,
-                          borderRadius: BorderRadius.circular(2),
+                        const SizedBox(height: 8),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: 34,
+                          height: 34,
+                          alignment: Alignment.center,
+                          decoration: circleDecoration,
+                          child: Text(
+                            '${day.day}',
+                            style: TextStyle(
+                              color: dayTextColor,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 5),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: isSelected ? 14 : 0,
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: useWhiteHeaderText
+                                ? Colors.white
+                                : palette.textPrimary,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 );
               }),

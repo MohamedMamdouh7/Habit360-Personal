@@ -98,7 +98,6 @@ class HabitCard extends StatelessWidget {
 
   Future<void> _showLogProgressDialog(BuildContext context) async {
     final palette = context.palette;
-    final s = AppStrings.of(context);
     final current = state.countForDate(habit.id, date);
     final target = habit.dailyTargetCount;
     final remaining = (target - current).clamp(0, target);
@@ -114,306 +113,50 @@ class HabitCard extends StatelessWidget {
     final validSteps =
         defaultSteps.where((v) => v > 0 && v < remaining).toList();
 
-    final controller = TextEditingController();
-    String? errorText;
+    final messenger = ScaffoldMessenger.of(context);
+    final undoColor = palette.tealAccent;
+    final currentHabit = habit;
+    final currentDate = date;
+    final appState = state;
+    final completedCb = onCompleted;
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final isComplete = remaining == 0;
-          return AlertDialog(
-            backgroundColor: palette.cardBg,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-            title: Text(
-              habit.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Current progress pill
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.scaffoldBg,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        s.completedOfTarget(current, target, unit),
-                        style: TextStyle(
-                          color: habit.color,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: LinearProgressIndicator(
-                          value: target > 0
-                              ? (current / target).clamp(0.0, 1.0)
-                              : 0.0,
-                          minHeight: 7,
-                          backgroundColor: palette.divider,
-                          valueColor: AlwaysStoppedAnimation(habit.color),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        isComplete
-                            ? s.completed
-                            : s.remainingLabel(remaining, unit),
-                        style: TextStyle(
-                          color: isComplete
-                              ? palette.tealAccent
-                              : palette.textSecondary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+      builder: (_) => _LogProgressDialog(
+        habit: currentHabit,
+        date: currentDate,
+        state: appState,
+        current: current,
+        target: target,
+        remaining: remaining,
+        unit: unit,
+        validSteps: validSteps,
+        onOpenCounter: () {
+          if (context.mounted) _openCounter(context);
+        },
+        onCompleted: completedCb,
+        onShowUndo: (message, undoLabel, prev) {
+          messenger
+            ..clearSnackBars()
+            ..showSnackBar(
+              SnackBar(
+                duration: const Duration(seconds: 3),
+                persist: false,
+                content: Text(message),
+                action: SnackBarAction(
+                  label: undoLabel,
+                  textColor: undoColor,
+                  onPressed: () => appState.setRawLogValue(
+                    currentHabit.id,
+                    currentDate,
+                    prev,
                   ),
                 ),
-                if (!isComplete) ...[
-                  const SizedBox(height: 12),
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: habit.color.withValues(alpha: 0.16),
-                      foregroundColor: habit.color,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                    ),
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      _openCounter(context);
-                    },
-                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                    label: Text(
-                      s.openCounterBtn,
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  if (validSteps.isNotEmpty) ...[
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: validSteps.map((step) {
-                        return ActionChip(
-                          label: Text(
-                            '+$step',
-                            style: TextStyle(
-                              color: habit.color,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          onPressed: () async {
-                            final prev = await state.addHabitProgress(
-                              habit,
-                              date,
-                              step,
-                            );
-                            final nowDone = state.isCompletedOnDate(habit, date);
-                            state.triggerHaptic(medium: true);
-                            if (ctx.mounted) Navigator.of(ctx).pop();
-                            if (nowDone) onCompleted?.call();
-                            if (context.mounted) {
-                              final updated = state.countForDate(habit.id, date);
-                              final leftAfter = (target - updated).clamp(0, target);
-                              _showUndoSnackBar(
-                                context,
-                                message: nowDone
-                                    ? '${habit.title} — ${s.markedDone}'
-                                    : '${s.completedOfTarget(updated, target, unit)} · ${s.remainingLabel(leftAfter, unit)}',
-                                undoLabel: s.undo,
-                                onUndo: () => state.setRawLogValue(
-                                  habit.id,
-                                  date,
-                                  prev,
-                                ),
-                              );
-                            }
-                          },
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  Text(
-                    s.howMuchDonePrompt,
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: controller,
-                    autofocus: true,
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                    ),
-                    onChanged: (_) {
-                      if (errorText != null) {
-                        setDialogState(() => errorText = null);
-                      }
-                    },
-                    decoration: InputDecoration(
-                      hintText: '1 – $remaining',
-                      hintStyle: TextStyle(color: palette.textMuted),
-                      errorText: errorText,
-                      filled: true,
-                      fillColor: palette.scaffoldBg,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide.none,
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: habit.color, width: 1.8),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final prev = await state.addHabitProgress(
-                        habit,
-                        date,
-                        remaining,
-                      );
-                      state.triggerHaptic(medium: true);
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                      onCompleted?.call();
-                      if (context.mounted) {
-                        _showUndoSnackBar(
-                          context,
-                          message: '${habit.title} — ${s.markedDone}',
-                          undoLabel: s.undo,
-                          onUndo: () => state.setRawLogValue(
-                            habit.id,
-                            date,
-                            prev,
-                          ),
-                        );
-                      }
-                    },
-                    icon: Icon(
-                      Icons.done_all_rounded,
-                      color: palette.tealAccent,
-                      size: 18,
-                    ),
-                    label: Text(
-                      '${s.completeRemainingBtn} ($remaining)',
-                      style: TextStyle(color: palette.tealAccent),
-                    ),
-                  ),
-                ],
-                if (current > 0) ...[
-                  const SizedBox(height: 4),
-                  TextButton(
-                    onPressed: () async {
-                      final prev = state.rawLogForDate(habit.id, date);
-                      await state.setRawLogValue(habit.id, date, 0);
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                      if (context.mounted) {
-                        _showUndoSnackBar(
-                          context,
-                          message: s.resetTodayBtn,
-                          undoLabel: s.undo,
-                          onUndo: () => state.setRawLogValue(
-                            habit.id,
-                            date,
-                            prev,
-                          ),
-                        );
-                      }
-                    },
-                    child: Text(
-                      s.resetTodayBtn,
-                      style: TextStyle(color: palette.textMuted),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: Text(s.cancel),
               ),
-              if (!isComplete)
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: habit.color,
-                    foregroundColor: palette.isLight
-                        ? Colors.white
-                        : const Color(0xFF0A141E),
-                  ),
-                  onPressed: () async {
-                    final entered = int.tryParse(controller.text.trim());
-                    if (entered == null || entered < 1 || entered > remaining) {
-                      setDialogState(() {
-                        errorText = s.enterValidNumber(remaining);
-                      });
-                      return;
-                    }
-                    final prev = await state.addHabitProgress(
-                      habit,
-                      date,
-                      entered,
-                    );
-                    final nowDone = state.isCompletedOnDate(habit, date);
-                    state.triggerHaptic(medium: true);
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                    if (nowDone) {
-                      onCompleted?.call();
-                    }
-                    if (context.mounted) {
-                      final updated = state.countForDate(habit.id, date);
-                      final leftAfter = (target - updated).clamp(0, target);
-                      _showUndoSnackBar(
-                        context,
-                        message: nowDone
-                            ? '${habit.title} — ${s.markedDone}'
-                            : '${s.completedOfTarget(updated, target, unit)} · ${s.remainingLabel(leftAfter, unit)}',
-                        undoLabel: s.undo,
-                        onUndo: () => state.setRawLogValue(
-                          habit.id,
-                          date,
-                          prev,
-                        ),
-                      );
-                    }
-                  },
-                  child: Text(s.addProgressBtn),
-                ),
-            ],
-          );
+            );
         },
       ),
     );
-    controller.dispose();
   }
 
   Future<void> _performToggle(BuildContext context) async {
@@ -1143,6 +886,335 @@ class _CheckButton extends StatelessWidget {
         child: slipped
             ? Icon(Icons.close_rounded, color: palette.danger, size: 18)
             : null,
+      ),
+    );
+  }
+}
+
+class _LogProgressDialog extends StatefulWidget {
+  const _LogProgressDialog({
+    required this.habit,
+    required this.date,
+    required this.state,
+    required this.current,
+    required this.target,
+    required this.remaining,
+    required this.unit,
+    required this.validSteps,
+    required this.onOpenCounter,
+    required this.onShowUndo,
+    this.onCompleted,
+  });
+
+  final Habit habit;
+  final DateTime date;
+  final AppState state;
+  final int current;
+  final int target;
+  final int remaining;
+  final String unit;
+  final List<int> validSteps;
+  final VoidCallback onOpenCounter;
+  final void Function(String message, String undoLabel, int prev) onShowUndo;
+  final VoidCallback? onCompleted;
+
+  @override
+  State<_LogProgressDialog> createState() => _LogProgressDialogState();
+}
+
+class _LogProgressDialogState extends State<_LogProgressDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final s = AppStrings.of(context);
+    final habit = widget.habit;
+    final date = widget.date;
+    final state = widget.state;
+    final current = widget.current;
+    final target = widget.target;
+    final remaining = widget.remaining;
+    final unit = widget.unit;
+    final isComplete = remaining == 0;
+
+    return Dialog(
+      backgroundColor: palette.cardBg,
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: 20,
+        vertical: 16,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                habit.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              // Current progress pill
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.scaffoldBg,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      s.completedOfTarget(current, target, unit),
+                      style: TextStyle(
+                        color: habit.color,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: target > 0
+                            ? (current / target).clamp(0.0, 1.0)
+                            : 0.0,
+                        minHeight: 7,
+                        backgroundColor: palette.divider,
+                        valueColor: AlwaysStoppedAnimation(habit.color),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      isComplete
+                          ? s.completed
+                          : s.remainingLabel(remaining, unit),
+                      style: TextStyle(
+                        color: isComplete
+                            ? palette.tealAccent
+                            : palette.textSecondary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!isComplete) ...[
+                const SizedBox(height: 12),
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: habit.color.withValues(alpha: 0.16),
+                    foregroundColor: habit.color,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    widget.onOpenCounter();
+                  },
+                  icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                  label: Text(
+                    s.openCounterBtn,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (widget.validSteps.isNotEmpty) ...[
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: widget.validSteps.map((step) {
+                      return ActionChip(
+                        label: Text(
+                          '+$step',
+                          style: TextStyle(
+                            color: habit.color,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        onPressed: () async {
+                          final prev =
+                              await state.addHabitProgress(habit, date, step);
+                          final nowDone = state.isCompletedOnDate(habit, date);
+                          state.triggerHaptic(medium: true);
+                          if (context.mounted) Navigator.of(context).pop();
+                          if (nowDone) widget.onCompleted?.call();
+                          final updated = state.countForDate(habit.id, date);
+                          final leftAfter = (target - updated).clamp(0, target);
+                          widget.onShowUndo(
+                            nowDone
+                                ? '${habit.title} — ${s.markedDone}'
+                                : '${s.completedOfTarget(updated, target, unit)} · ${s.remainingLabel(leftAfter, unit)}',
+                            s.undo,
+                            prev,
+                          );
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Text(
+                  s.howMuchDonePrompt,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _controller,
+                  autofocus: false,
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center,
+                  textDirection: TextDirection.ltr,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  onChanged: (_) {
+                    if (_errorText != null) {
+                      setState(() => _errorText = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    hintText: '1 – $remaining',
+                    hintTextDirection: TextDirection.ltr,
+                    hintStyle: TextStyle(color: palette.textMuted),
+                    errorText: _errorText,
+                    filled: true,
+                    fillColor: palette.scaffoldBg,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: habit.color, width: 1.8),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final prev =
+                        await state.addHabitProgress(habit, date, remaining);
+                    state.triggerHaptic(medium: true);
+                    if (context.mounted) Navigator.of(context).pop();
+                    widget.onCompleted?.call();
+                    widget.onShowUndo(
+                      '${habit.title} — ${s.markedDone}',
+                      s.undo,
+                      prev,
+                    );
+                  },
+                  icon: Icon(
+                    Icons.done_all_rounded,
+                    color: palette.tealAccent,
+                    size: 18,
+                  ),
+                  label: Text(
+                    '${s.completeRemainingBtn} ($remaining)',
+                    style: TextStyle(color: palette.tealAccent),
+                  ),
+                ),
+              ],
+              if (current > 0) ...[
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: () async {
+                    final prev = state.rawLogForDate(habit.id, date);
+                    await state.setRawLogValue(habit.id, date, 0);
+                    if (context.mounted) Navigator.of(context).pop();
+                    widget.onShowUndo(s.resetTodayBtn, s.undo, prev);
+                  },
+                  child: Text(
+                    s.resetTodayBtn,
+                    style: TextStyle(color: palette.textMuted),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(s.cancel),
+                  ),
+                  if (!isComplete) ...[
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: habit.color,
+                        foregroundColor: palette.isLight
+                            ? Colors.white
+                            : const Color(0xFF0A141E),
+                      ),
+                      onPressed: () async {
+                        final entered = int.tryParse(_controller.text.trim());
+                        if (entered == null ||
+                            entered < 1 ||
+                            entered > remaining) {
+                          setState(() {
+                            _errorText = s.enterValidNumber(remaining);
+                          });
+                          return;
+                        }
+                        final prev =
+                            await state.addHabitProgress(habit, date, entered);
+                        final nowDone = state.isCompletedOnDate(habit, date);
+                        state.triggerHaptic(medium: true);
+                        if (context.mounted) Navigator.of(context).pop();
+                        if (nowDone) widget.onCompleted?.call();
+                        final updated = state.countForDate(habit.id, date);
+                        final leftAfter = (target - updated).clamp(0, target);
+                        widget.onShowUndo(
+                          nowDone
+                              ? '${habit.title} — ${s.markedDone}'
+                              : '${s.completedOfTarget(updated, target, unit)} · ${s.remainingLabel(leftAfter, unit)}',
+                          s.undo,
+                          prev,
+                        );
+                      },
+                      child: Text(s.addProgressBtn),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

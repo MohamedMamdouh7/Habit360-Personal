@@ -734,4 +734,70 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('أحسنت! خلصت العادة 🎉'), findsOneWidget);
   });
+
+  testWidgets(
+      'Progress dialog does not overflow or block Complete Remaining when keyboard is open in Arabic RTL',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetViewInsets();
+    });
+
+    final state = AppState();
+    await state.load();
+    await state.setLocale(const Locale('ar'));
+    final today = state.logicalToday();
+
+    final dhikr = Habit(
+      id: 'istighfar_kbd',
+      title: 'الاستغفار',
+      iconKey: 'star',
+      colorValue: 0xFF00C9A7,
+      goalKind: HabitGoalKind.build,
+      scheduleType: HabitScheduleType.daily,
+      weekdays: const [1, 2, 3, 4, 5, 6, 7],
+      targetPerPeriod: 7,
+      dailyTargetCount: 100,
+      targetUnit: 'مرات',
+      category: 'spiritual',
+      dhikrText: 'أستغفر الله',
+      timeOfDay: TimeOfDayGroup.anytime,
+      createdAt: today,
+    );
+    await state.addHabit(dhikr);
+    await state.addHabitProgress(dhikr, today, 37);
+
+    await tester.pumpWidget(HabitTrackerApp(state: state));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Open progress dialog by tapping the progress circle ('37')
+    await tester.tap(find.text('37').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    // Now simulate keyboard sliding up while the dialog is open
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    final input = tester.widget<TextField>(find.byType(TextField).last);
+    expect(input.autofocus, isFalse);
+    expect(input.textDirection, TextDirection.ltr);
+    expect(input.decoration?.hintTextDirection, TextDirection.ltr);
+
+    // Ensure "إكمال المتبقي (63)" can be scrolled into view and tapped cleanly even with keyboard inset
+    final completeBtn = find.text('إكمال المتبقي (63)');
+    await tester.ensureVisible(completeBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.tap(completeBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(state.countForDate('istighfar_kbd', today), 100);
+    expect(state.isCompletedOnDate(dhikr, today), isTrue);
+  });
 }
