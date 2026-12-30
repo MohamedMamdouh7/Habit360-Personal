@@ -460,6 +460,12 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
+                    secondary: Icon(
+                      Icons.vibration_rounded,
+                      color: state.hapticsEnabled
+                          ? palette.tealAccent
+                          : palette.textMuted,
+                    ),
                     value: state.hapticsEnabled,
                     activeThumbColor: palette.tealAccent,
                     onChanged: state.setHapticsEnabled,
@@ -470,9 +476,24 @@ class SettingsScreen extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    subtitle: Text(
+                      s.hapticsDesc,
+                      style: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
                   ),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
+                    secondary: Icon(
+                      state.soundEnabled
+                          ? Icons.volume_up_rounded
+                          : Icons.volume_off_rounded,
+                      color: state.soundEnabled
+                          ? palette.tealAccent
+                          : palette.textMuted,
+                    ),
                     value: state.soundEnabled,
                     activeThumbColor: palette.tealAccent,
                     onChanged: state.setSoundEnabled,
@@ -481,6 +502,32 @@ class SettingsScreen extends StatelessWidget {
                       style: TextStyle(
                         color: palette.textPrimary,
                         fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: Icon(
+                      Icons.celebration_rounded,
+                      color: state.celebrationEnabled
+                          ? palette.warning
+                          : palette.textMuted,
+                    ),
+                    value: state.celebrationEnabled,
+                    activeThumbColor: palette.tealAccent,
+                    onChanged: state.setCelebrationEnabled,
+                    title: Text(
+                      s.celebrationLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.celebrationDesc,
+                      style: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 12,
                       ),
                     ),
                   ),

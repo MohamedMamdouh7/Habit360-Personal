@@ -72,6 +72,7 @@ class AppState extends ChangeNotifier {
   bool _compactView = false;
   bool _hapticsEnabled = true;
   bool _soundEnabled = true;
+  bool _celebrationEnabled = true;
   AppFontScale _fontScale = AppFontScale.medium;
   List<String> _visibleNavTabs = List<String>.from(kAllNavTabIds);
   final Set<String> _hiddenCategories = {};
@@ -197,6 +198,7 @@ class AppState extends ChangeNotifier {
   bool get compactView => _compactView;
   bool get hapticsEnabled => _hapticsEnabled;
   bool get soundEnabled => _soundEnabled;
+  bool get celebrationEnabled => _celebrationEnabled;
   AppFontScale get fontScale => _fontScale;
   List<String> get visibleNavTabs => List.unmodifiable(_visibleNavTabs);
   Set<String> get hiddenCategories => Set.unmodifiable(_hiddenCategories);
@@ -451,6 +453,7 @@ class AppState extends ChangeNotifier {
           'compactView': _compactView,
           'hapticsEnabled': _hapticsEnabled,
           'soundEnabled': _soundEnabled,
+          'celebrationEnabled': _celebrationEnabled,
           'fontScale': _fontScale.name,
           'visibleNavTabs': _visibleNavTabs,
           'hiddenCategories': _hiddenCategories.toList(),
@@ -511,6 +514,7 @@ class AppState extends ChangeNotifier {
       _compactView = settings['compactView'] as bool? ?? false;
       _hapticsEnabled = settings['hapticsEnabled'] as bool? ?? true;
       _soundEnabled = settings['soundEnabled'] as bool? ?? true;
+      _celebrationEnabled = settings['celebrationEnabled'] as bool? ?? true;
       _fontScale = AppFontScale.values.firstWhere(
         (f) => f.name == settings['fontScale'],
         orElse: () => AppFontScale.medium,
@@ -833,6 +837,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> setSoundEnabled(bool value) async {
     _soundEnabled = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setCelebrationEnabled(bool value) async {
+    _celebrationEnabled = value;
     notifyListeners();
     await _persist();
   }

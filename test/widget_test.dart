@@ -669,4 +669,69 @@ void main() {
     await tester.pump(const Duration(milliseconds: 450));
     expect(state.countForDate('tasbih_100', today), 2);
   });
+
+  testWidgets(
+      'CounterScreen vibrating phone icon toggles haptics and counter completion dialog stays enabled even when celebrationEnabled is off',
+      (WidgetTester tester) async {
+    final state = AppState();
+    await state.load();
+    await state.setLocale(const Locale('ar'));
+    await state.setCelebrationEnabled(false);
+    final today = state.logicalToday();
+
+    // Backup round-trip preserves celebrationEnabled and hapticsEnabled
+    final exported = state.exportBackupJson();
+    final restored = AppState();
+    expect(await restored.importBackupJson(exported), isTrue);
+    expect(restored.celebrationEnabled, isFalse);
+
+    final adhkar = Habit(
+      id: 'dhikr_1',
+      title: 'ذكر سريع',
+      iconKey: 'star',
+      colorValue: 0xFF00C9A7,
+      goalKind: HabitGoalKind.build,
+      scheduleType: HabitScheduleType.daily,
+      weekdays: const [1, 2, 3, 4, 5, 6, 7],
+      targetPerPeriod: 7,
+      dailyTargetCount: 1,
+      targetUnit: 'مرات',
+      category: 'spiritual',
+      dhikrText: 'الحمد لله',
+      timeOfDay: TimeOfDayGroup.anytime,
+      createdAt: today,
+    );
+    await state.addHabit(adhkar);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppThemeMode.dark),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: CounterScreen(
+          state: state,
+          habit: adhkar,
+          date: today,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Vibration icon starts enabled, toggles off then on
+    expect(state.hapticsEnabled, isTrue);
+    await tester.tap(find.byKey(const ValueKey('counter_vibration_toggle')));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(state.hapticsEnabled, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('counter_vibration_toggle')));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(state.hapticsEnabled, isTrue);
+
+    // Even with celebrationEnabled == false, finishing the counter ALWAYS shows the dialog
+    await tester.tap(find.byKey(const ValueKey('counter_tap_box')));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('أحسنت! خلصت العادة 🎉'), findsOneWidget);
+  });
 }

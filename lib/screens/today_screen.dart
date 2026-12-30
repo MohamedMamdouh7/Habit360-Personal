@@ -36,16 +36,8 @@ class _TodayScreenState extends State<TodayScreen> {
   }
 
   void _checkCelebration(DateTime selected) {
-    final all = widget.state.habitsForDate(selected);
-    if (all.isEmpty) return;
-    final allHandled = all.every(
-      (h) =>
-          widget.state.isCompletedOnDate(h, selected) ||
-          widget.state.isSkippedOnDate(h, selected),
-    );
-    if (allHandled) {
-      setState(() => _confettiKey++);
-    }
+    if (!widget.state.celebrationEnabled) return;
+    setState(() => _confettiKey++);
   }
 
   @override

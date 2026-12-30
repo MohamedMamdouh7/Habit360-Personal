@@ -264,4 +264,18 @@ extension AppStringsV2 on AppStrings {
   String get counterExtraRoundBadge =>
       t('Completed today · extra round', 'تمّت النهارده · جولة إضافية');
   String get counterDoneBackBtn => t('Done', 'تم');
+
+  // --- Vibration & Celebration Toggles ---
+  String get hapticsDesc =>
+      t('Includes the interactive dhikr counter', 'يشمل العداد التفاعلي للأذكار');
+  String get hapticsOnTooltip => t('Vibration on (tap to mute)', 'الاهتزاز شغال (اضغط للإيقاف)');
+  String get hapticsOffTooltip => t('Vibration off (tap to enable)', 'الاهتزاز متوقف (اضغط للتشغيل)');
+  String get hapticsTurnedOn => t('Vibration enabled', 'تم تفعيل الاهتزاز');
+  String get hapticsTurnedOff => t('Vibration muted', 'تم إيقاف الاهتزاز');
+  String get celebrationLabel =>
+      t('Celebration after completing a habit', 'الاحتفال بعد إنجاز أي عادة');
+  String get celebrationDesc => t(
+        'Show confetti when checking off any habit (dhikr counter completion message always stays on)',
+        'عرض تأثير احتفال عند إتمام أي عادة من بره (رسالة إتمام عداد الأذكار ثابتة دايماً)',
+      );
 }

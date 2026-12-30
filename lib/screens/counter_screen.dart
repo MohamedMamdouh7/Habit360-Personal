@@ -216,25 +216,55 @@ class _CounterScreenState extends State<CounterScreen> {
             );
         }
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(
-            habit.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          leading: IconButton(
-            icon: const Icon(Icons.chevron_left_rounded, size: 28),
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          actions: [
-            IconButton(
-              tooltip: s.counterResetBtn,
-              icon: const Icon(Icons.refresh_rounded),
-              onPressed: _resetRound,
+      child: ListenableBuilder(
+        listenable: widget.state,
+        builder: (context, _) {
+          final hapticsOn = widget.state.hapticsEnabled;
+          return Scaffold(
+            appBar: AppBar(
+              title: Text(
+                habit.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              leading: IconButton(
+                icon: const Icon(Icons.chevron_left_rounded, size: 28),
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+              actions: [
+                IconButton(
+                  key: const ValueKey('counter_vibration_toggle'),
+                  tooltip: hapticsOn ? s.hapticsOnTooltip : s.hapticsOffTooltip,
+                  icon: _VibrationToggleIcon(
+                    enabled: hapticsOn,
+                    color: hapticsOn ? palette.tealAccent : palette.textMuted,
+                  ),
+                  onPressed: () async {
+                    final next = !widget.state.hapticsEnabled;
+                    await widget.state.setHapticsEnabled(next);
+                    if (next) widget.state.triggerHaptic();
+                    if (context.mounted) {
+                      messenger
+                        ..clearSnackBars()
+                        ..showSnackBar(
+                          SnackBar(
+                            duration: const Duration(seconds: 2),
+                            persist: false,
+                            content: Text(
+                              next ? s.hapticsTurnedOn : s.hapticsTurnedOff,
+                            ),
+                          ),
+                        );
+                    }
+                  },
+                ),
+                IconButton(
+                  tooltip: s.counterResetBtn,
+                  icon: const Icon(Icons.refresh_rounded),
+                  onPressed: _resetRound,
+                ),
+              ],
             ),
-          ],
-        ),
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(
@@ -509,7 +539,60 @@ class _CounterScreenState extends State<CounterScreen> {
             ),
           ),
         ),
+      );
+      },
       ),
     );
   }
+}
+
+class _VibrationToggleIcon extends StatelessWidget {
+  const _VibrationToggleIcon({required this.enabled, required this.color});
+
+  final bool enabled;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    if (enabled) {
+      return Icon(Icons.vibration_rounded, color: color, size: 22);
+    }
+    return SizedBox(
+      width: 24,
+      height: 24,
+      child: CustomPaint(
+        foregroundPainter: _DiagonalSlashPainter(color: color),
+        child: Center(
+          child: Icon(
+            Icons.vibration_rounded,
+            color: color.withValues(alpha: 0.55),
+            size: 22,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DiagonalSlashPainter extends CustomPainter {
+  const _DiagonalSlashPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2.1
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(size.width * 0.16, size.height * 0.16),
+      Offset(size.width * 0.84, size.height * 0.84),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _DiagonalSlashPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
