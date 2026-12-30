@@ -158,6 +158,7 @@ class Habit {
     this.snoozedDates = const [],
     this.snoozedToDates = const [],
     this.cardGradient = false,
+    this.dhikrText = '',
   });
 
   final String id;
@@ -220,6 +221,9 @@ class Habit {
 
   /// Subtle tinted card gradient styling.
   final bool cardGradient;
+
+  /// Optional dhikr, supplication, or mantra shown above the interactive tap counter.
+  final String dhikrText;
 
   /// Optional ordered sub-steps for habit stacking / routine checklist.
   final List<String> subtasks;
@@ -327,6 +331,7 @@ class Habit {
     List<String>? snoozedDates,
     List<String>? snoozedToDates,
     bool? cardGradient,
+    String? dhikrText,
     List<String>? subtasks,
     double? dailySavedMoney,
     int? dailySavedMinutes,
@@ -362,6 +367,7 @@ class Habit {
       snoozedDates: snoozedDates ?? this.snoozedDates,
       snoozedToDates: snoozedToDates ?? this.snoozedToDates,
       cardGradient: cardGradient ?? this.cardGradient,
+      dhikrText: dhikrText ?? this.dhikrText,
       subtasks: subtasks ?? this.subtasks,
       dailySavedMoney: dailySavedMoney ?? this.dailySavedMoney,
       dailySavedMinutes: dailySavedMinutes ?? this.dailySavedMinutes,
@@ -398,6 +404,7 @@ class Habit {
         'snoozedDates': snoozedDates,
         'snoozedToDates': snoozedToDates,
         'cardGradient': cardGradient,
+        'dhikrText': dhikrText,
         'subtasks': subtasks,
         'dailySavedMoney': dailySavedMoney,
         'dailySavedMinutes': dailySavedMinutes,
@@ -486,6 +493,7 @@ class Habit {
       snoozedDates: parsedSnoozed,
       snoozedToDates: parsedSnoozedTo,
       cardGradient: json['cardGradient'] as bool? ?? false,
+      dhikrText: json['dhikrText'] as String? ?? '',
       subtasks: parsedSubtasks,
       dailySavedMoney: (json['dailySavedMoney'] as num?)?.toDouble() ?? 0.0,
       dailySavedMinutes: (json['dailySavedMinutes'] as num?)?.toInt() ?? 0,

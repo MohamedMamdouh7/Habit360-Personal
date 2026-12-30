@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/habit_card.dart';
 import '../widgets/streak_calendar.dart';
+import 'counter_screen.dart';
 import 'habit_editor_screen.dart';
 
 /// Habit360 Habit Detail Screen with:
@@ -440,6 +441,68 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
                 ],
               ),
               const SizedBox(height: 20),
+
+              if (habit.goalKind == HabitGoalKind.build &&
+                  (habit.dailyTargetCount > 1 ||
+                      habit.dhikrText.trim().isNotEmpty)) ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: palette.cardBg,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: habit.color.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (habit.dhikrText.trim().isNotEmpty) ...[
+                        Text(
+                          habit.dhikrText.trim(),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 16.5,
+                            height: 1.6,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: habit.color,
+                          foregroundColor: palette.isLight
+                              ? Colors.white
+                              : const Color(0xFF0A141E),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () {
+                          Navigator.of(context).push<bool>(
+                            MaterialPageRoute<bool>(
+                              builder: (_) => CounterScreen(
+                                state: widget.state,
+                                habit: habit,
+                                date: selectedDate,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                        label: Text(
+                          s.openCounterBtn,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
 
               // Best / Weakest weekday insights for this habit
               if (stats.bestWeekday != null) ...[

@@ -50,7 +50,21 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
   late final TextEditingController _dailyTargetController;
   late final TextEditingController _customUnitController;
   late final TextEditingController _quickStepsController;
+  late final TextEditingController _dhikrController;
   late String _selectedUnitKey;
+
+  static const List<String> _quickAdhkarTexts = [
+    'أستغفر الله العظيم وأتوب إليه',
+    'سبحان الله وبحمده، سبحان الله العظيم',
+    'اللهم صلِّ وسلِّم وبارك على نبينا محمد ﷺ',
+    'لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير',
+    'لا حول ولا قوة إلا بالله العلي العظيم',
+    'سبحان الله',
+    'الحمد لله',
+    'الله أكبر',
+    'ربِّ اغفر لي ولوالديّ',
+    'اللهم إنك عفو تحب العفو فاعفُ عنّي',
+  ];
 
   static const List<String> _knownUnitKeys = [
     'check',
@@ -90,7 +104,7 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
     _intervalAnchor = existing?.intervalAnchor ?? IntervalAnchor.lastCompleted;
     _startDate = existing?.createdAt ?? widget.state.logicalToday();
     _endDate = existing?.endDate;
-    _category = existing?.category ?? '';
+    _category = existing?.category ?? preset?.category ?? '';
     _extraReminders = List<String>.from(existing?.extraReminders ?? const []);
     _smartNudgeEnabled = existing?.smartNudgeEnabled ?? false;
     _cardGradient = existing?.cardGradient ?? false;
@@ -120,7 +134,11 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
           ? existing!.quickIncrements.join(', ')
           : '',
     );
-    final existingUnit = existing?.targetUnit.trim() ?? '';
+    _dhikrController = TextEditingController(
+      text: existing?.dhikrText ?? preset?.dhikrText ?? '',
+    );
+    final existingUnit =
+        (existing?.targetUnit ?? preset?.targetUnit ?? '').trim();
     if (_dailyTargetCount <= 1) {
       _selectedUnitKey = 'check';
       _customUnitController = TextEditingController();
@@ -154,6 +172,7 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
     _dailyTargetController.dispose();
     _customUnitController.dispose();
     _quickStepsController.dispose();
+    _dhikrController.dispose();
     super.dispose();
   }
 
@@ -239,6 +258,8 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         smartNudgeEnabled: _smartNudgeEnabled,
         quickIncrements: isQuantified ? quickSteps : const [],
         cardGradient: _cardGradient,
+        dhikrText:
+            _goalKind == HabitGoalKind.build ? _dhikrController.text.trim() : '',
         timeOfDay: _timeOfDay,
         reminderHour: _reminder?.hour,
         reminderMinute: _reminder?.minute,
@@ -270,6 +291,8 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         smartNudgeEnabled: _smartNudgeEnabled,
         quickIncrements: isQuantified ? quickSteps : const [],
         cardGradient: _cardGradient,
+        dhikrText:
+            _goalKind == HabitGoalKind.build ? _dhikrController.text.trim() : '',
         timeOfDay: _timeOfDay,
         reminderHour: _reminder?.hour,
         reminderMinute: _reminder?.minute,
@@ -1017,6 +1040,102 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
             ),
           ],
           const SizedBox(height: 18),
+
+          // Dhikr / Supplication text (shown for spiritual or counted habits)
+          if (_goalKind == HabitGoalKind.build &&
+              (_category == 'spiritual' ||
+                  _selectedUnitKey != 'check' ||
+                  _dhikrController.text.isNotEmpty)) ...[
+            _SectionTitle(s.dhikrFieldLabel),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: palette.cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: _category == 'spiritual'
+                      ? palette.tealAccent.withValues(alpha: 0.35)
+                      : Colors.transparent,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: _dhikrController,
+                    maxLines: 3,
+                    minLines: 2,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 15,
+                      height: 1.5,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: s.dhikrFieldHint,
+                      hintStyle: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 13,
+                      ),
+                      helperText: s.dhikrFieldHelper,
+                      helperStyle: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 11.5,
+                      ),
+                      helperMaxLines: 2,
+                      filled: true,
+                      fillColor: palette.scaffoldBg,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: accent, width: 1.6),
+                      ),
+                    ),
+                  ),
+                  if (_category == 'spiritual' ||
+                      _selectedUnitKey == 'times') ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      s.dhikrQuickPicksLabel,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: _quickAdhkarTexts.map((phrase) {
+                        return ActionChip(
+                          label: Text(
+                            phrase,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _dhikrController.text = phrase;
+                              if (_selectedUnitKey == 'check') {
+                                _selectedUnitKey = 'times';
+                                _dailyTargetCount = 100;
+                                _dailyTargetController.text = '100';
+                              }
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+          ],
 
           // End Date / Challenge Target
           _SectionTitle(s.endDateLabel),

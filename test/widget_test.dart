@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_habit_tracker/data/do7a_sync_service.dart';
 import 'package:my_habit_tracker/main.dart';
 import 'package:my_habit_tracker/models/habit.dart';
+import 'package:my_habit_tracker/screens/counter_screen.dart';
 import 'package:my_habit_tracker/screens/focus_screen.dart';
 import 'package:my_habit_tracker/state/app_state.dart';
 import 'package:my_habit_tracker/theme/app_theme.dart';
@@ -535,5 +536,137 @@ void main() {
 
     final zenClock = tester.widget<Text>(find.text('25 : 00'));
     expect(zenClock.textDirection, TextDirection.ltr);
+  });
+
+  testWidgets(
+      'CounterScreen displays dhikrText, counts down to 0, confirms completion, and supports undo/partial save',
+      (WidgetTester tester) async {
+    final state = AppState();
+    await state.load();
+    await state.setLocale(const Locale('ar'));
+    final today = state.logicalToday();
+
+    final dhikr = Habit(
+      id: 'istighfar_3',
+      title: 'الاستغفار',
+      iconKey: 'star',
+      colorValue: 0xFF00C9A7,
+      goalKind: HabitGoalKind.build,
+      scheduleType: HabitScheduleType.daily,
+      weekdays: const [1, 2, 3, 4, 5, 6, 7],
+      targetPerPeriod: 7,
+      dailyTargetCount: 3,
+      targetUnit: 'مرات',
+      category: 'spiritual',
+      dhikrText: 'أستغفر الله العظيم وأتوب إليه',
+      timeOfDay: TimeOfDayGroup.anytime,
+      createdAt: today,
+    );
+    await state.addHabit(dhikr);
+
+    // JSON round-trip preserves dhikrText
+    final restoredHabit = Habit.fromJson(dhikr.toJson());
+    expect(restoredHabit.dhikrText, 'أستغفر الله العظيم وأتوب إليه');
+
+    // Snooze + unsnooze brings habit right back to today
+    await state.snoozeHabitToTomorrow(dhikr, today);
+    expect(state.habitsForDate(today).any((h) => h.id == 'istighfar_3'), isFalse);
+    await state.unsnoozeHabit(dhikr, today);
+    expect(state.habitsForDate(today).any((h) => h.id == 'istighfar_3'), isTrue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppThemeMode.dark),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: CounterScreen(
+          state: state,
+          habit: dhikr,
+          date: today,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('أستغفر الله العظيم وأتوب إليه'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+
+    // Tap once -> 2, undo -> 3
+    await tester.tap(find.byKey(const ValueKey('counter_tap_box')));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.text('2'), findsOneWidget);
+
+    await tester.tap(find.text('تراجع خطوة'));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.text('3'), findsOneWidget);
+
+    // Tap 3 times down to 0 -> completion dialog appears
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const ValueKey('counter_tap_box')));
+      await tester.pump(const Duration(milliseconds: 120));
+    }
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('أحسنت! خلصت العادة 🎉'), findsOneWidget);
+    expect(find.text('تمام، تمّت العادة'), findsOneWidget);
+
+    await tester.tap(find.text('تمام، تمّت العادة'));
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(state.countForDate('istighfar_3', today), 3);
+    expect(state.isCompletedOnDate(dhikr, today), isTrue);
+  });
+
+  testWidgets(
+      'HabitCard shows Start pill for counted habits and CounterScreen auto-saves partial progress on back',
+      (WidgetTester tester) async {
+    final state = AppState();
+    await state.load();
+    await state.setLocale(const Locale('ar'));
+    final today = state.logicalToday();
+
+    final tasbih = Habit(
+      id: 'tasbih_100',
+      title: 'تسبيح',
+      iconKey: 'star',
+      colorValue: 0xFF00C9A7,
+      goalKind: HabitGoalKind.build,
+      scheduleType: HabitScheduleType.daily,
+      weekdays: const [1, 2, 3, 4, 5, 6, 7],
+      targetPerPeriod: 7,
+      dailyTargetCount: 100,
+      targetUnit: 'مرات',
+      category: 'spiritual',
+      dhikrText: 'سبحان الله وبحمده',
+      timeOfDay: TimeOfDayGroup.anytime,
+      createdAt: today,
+    );
+    await state.addHabit(tasbih);
+
+    await tester.pumpWidget(HabitTrackerApp(state: state));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('ابدأ'), findsOneWidget);
+    expect(find.text('سبحان الله وبحمده'), findsOneWidget);
+
+    // Open CounterScreen from HabitCard "ابدأ" pill
+    await tester.tap(find.text('ابدأ'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('100'), findsOneWidget);
+
+    // Tap twice -> 98 left (2 done)
+    await tester.tap(find.byKey(const ValueKey('counter_tap_box')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const ValueKey('counter_tap_box')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('98'), findsOneWidget);
+
+    // Go back -> partial progress (2) auto-saved
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(state.countForDate('tasbih_100', today), 2);
   });
 }

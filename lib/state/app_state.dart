@@ -956,6 +956,22 @@ class AppState extends ChangeNotifier {
     await _persist();
   }
 
+  /// Reverts a snooze action for [habit] from [date] to `date + 1`.
+  Future<void> unsnoozeHabit(Habit habit, DateTime date) async {
+    final idx = _habits.indexWhere((h) => h.id == habit.id);
+    if (idx == -1) return;
+    final fromKey = formatDateKey(dateOnly(date));
+    final toKey = formatDateKey(dateOnly(date).add(const Duration(days: 1)));
+    final fromSet = Set<String>.from(_habits[idx].snoozedDates)..remove(fromKey);
+    final toSet = Set<String>.from(_habits[idx].snoozedToDates)..remove(toKey);
+    _habits[idx] = _habits[idx].copyWith(
+      snoozedDates: fromSet.toList(),
+      snoozedToDates: toSet.toList(),
+    );
+    notifyListeners();
+    await _persist();
+  }
+
   Future<void> reorderActiveHabits(int oldIndex, int newIndex) async {
     final list = activeHabits;
     if (newIndex > oldIndex) newIndex -= 1;

@@ -225,4 +225,43 @@ extension AppStringsV2 on AppStrings {
         'Linked minute-habits auto-add session duration!',
         'العادات المقاسة بالدقائق تُحدَّث تلقائياً بمدة الجلسة!',
       );
+
+  // --- Interactive Countdown Counter & Dhikr / Supplications ---
+  String get startCounterBtn => t('Start', 'ابدأ');
+  String get openCounterBtn => t('Start Counter', 'ابدأ العداد');
+  String get dhikrFieldLabel =>
+      t('Dhikr / Supplication text (optional)', 'نص الذكر / الدعاء (اختياري)');
+  String get dhikrFieldHint => t(
+        'Write what you will say while counting...',
+        'اكتب الذكر أو الدعاء اللي هتقوله أثناء العد...',
+      );
+  String get dhikrFieldHelper => t(
+        'Shown prominently above the tap counter box when you tap Start.',
+        'هيظهر النص ده مكتوب فوق مربع العداد لما تدوس ابدأ.',
+      );
+  String get dhikrQuickPicksLabel =>
+      t('Quick adhkar & supplications', 'أذكار وأدعية جاهزة');
+  String get counterTapHint =>
+      t('Tap inside the box to count down', 'اضغط داخل المربع للعد التنازلي');
+  String get counterRemainingTitle => t('Remaining', 'المتبقي');
+  String get counterCompletedTitle =>
+      t('Well done! Habit completed 🎉', 'أحسنت! خلصت العادة 🎉');
+  String counterCompletedBody(String title, int target, String unit) {
+    final u = unit.trim().isEmpty ? '' : ' $unit';
+    return isAr
+        ? 'تقبّل الله منك! أتممت "$title" ($target$u).'
+        : 'Great job! You completed "$title" ($target$u).';
+  }
+
+  String get counterDoneConfirmBtn => t('OK, Mark Done', 'تمام، تمّت العادة');
+  String get counterUndoTapBtn => t('Undo tap', 'تراجع خطوة');
+  String get counterResetBtn => t('Reset', 'إعادة من الأول');
+  String counterSavedProgress(int done, int target) => isAr
+      ? 'تم حفظ التقدم: \u2066$done / $target\u2069'
+      : 'Progress saved: $done / $target';
+  String counterProgressLabel(int done, int target) =>
+      isAr ? 'المنجز: $done / $target' : 'Done: $done / $target';
+  String get counterExtraRoundBadge =>
+      t('Completed today · extra round', 'تمّت النهارده · جولة إضافية');
+  String get counterDoneBackBtn => t('Done', 'تم');
 }

@@ -11,6 +11,9 @@ class HabitPreset {
     this.scheduleType = HabitScheduleType.daily,
     this.targetPerPeriod = 3,
     this.dailyTargetCount = 1,
+    this.targetUnit = '',
+    this.category = '',
+    this.dhikrText = '',
     this.timeOfDay = TimeOfDayGroup.anytime,
   });
 
@@ -22,6 +25,9 @@ class HabitPreset {
   final HabitScheduleType scheduleType;
   final int targetPerPeriod;
   final int dailyTargetCount;
+  final String targetUnit;
+  final String category;
+  final String dhikrText;
   final TimeOfDayGroup timeOfDay;
 
   String title(bool isAr) => isAr ? titleAr : titleEn;
@@ -189,6 +195,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'صلاة الفجر في وقتها',
         iconKey: 'mosque',
         colorValue: 0xFF00C9A7,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.morning,
       ),
       HabitPreset(
@@ -197,6 +204,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         iconKey: 'mosque',
         colorValue: 0xFF4CD97B,
         dailyTargetCount: 5,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.anytime,
       ),
       HabitPreset(
@@ -204,6 +212,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'أذكار الصباح',
         iconKey: 'sun',
         colorValue: 0xFFF6C36B,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.morning,
       ),
       HabitPreset(
@@ -211,6 +220,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'أذكار المساء',
         iconKey: 'moon',
         colorValue: 0xFF9C7AFF,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.evening,
       ),
       HabitPreset(
@@ -218,6 +228,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'قراءة الورد اليومي من القرآن',
         iconKey: 'book',
         colorValue: 0xFF38A5FF,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.morning,
       ),
       HabitPreset(
@@ -225,6 +236,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'صلاة الضحى',
         iconKey: 'sun',
         colorValue: 0xFFFFA94D,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.morning,
       ),
       HabitPreset(
@@ -232,6 +244,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'قيام الليل والوتر',
         iconKey: 'moon',
         colorValue: 0xFF6C72FF,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.evening,
       ),
       HabitPreset(
@@ -239,6 +252,10 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'الاستغفار ١٠٠ مرة',
         iconKey: 'star',
         colorValue: 0xFF4ADEDE,
+        dailyTargetCount: 100,
+        targetUnit: 'times',
+        category: 'spiritual',
+        dhikrText: 'أستغفر الله العظيم وأتوب إليه',
         timeOfDay: TimeOfDayGroup.anytime,
       ),
       HabitPreset(
@@ -246,6 +263,44 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'الصلاة على النبي ﷺ',
         iconKey: 'heart',
         colorValue: 0xFFF28AB2,
+        dailyTargetCount: 100,
+        targetUnit: 'times',
+        category: 'spiritual',
+        dhikrText: 'اللهم صلِّ وسلِّم وبارك على نبينا محمد ﷺ',
+        timeOfDay: TimeOfDayGroup.anytime,
+      ),
+      HabitPreset(
+        titleEn: 'SubhanAllah wa bihamdihi 100x',
+        titleAr: 'سبحان الله وبحمده ١٠٠ مرة',
+        iconKey: 'star',
+        colorValue: 0xFF00C9A7,
+        dailyTargetCount: 100,
+        targetUnit: 'times',
+        category: 'spiritual',
+        dhikrText: 'سبحان الله وبحمده، سبحان الله العظيم',
+        timeOfDay: TimeOfDayGroup.anytime,
+      ),
+      HabitPreset(
+        titleEn: 'Tahlil 100 times',
+        titleAr: 'لا إله إلا الله ١٠٠ مرة',
+        iconKey: 'mosque',
+        colorValue: 0xFF38A5FF,
+        dailyTargetCount: 100,
+        targetUnit: 'times',
+        category: 'spiritual',
+        dhikrText:
+            'لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير',
+        timeOfDay: TimeOfDayGroup.anytime,
+      ),
+      HabitPreset(
+        titleEn: 'Hawqala 100 times',
+        titleAr: 'لا حول ولا قوة إلا بالله ١٠٠ مرة',
+        iconKey: 'heart',
+        colorValue: 0xFF9C7AFF,
+        dailyTargetCount: 100,
+        targetUnit: 'times',
+        category: 'spiritual',
+        dhikrText: 'لا حول ولا قوة إلا بالله العلي العظيم',
         timeOfDay: TimeOfDayGroup.anytime,
       ),
       HabitPreset(
@@ -253,6 +308,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'قراءة سورة الملك قبل النوم',
         iconKey: 'sleep',
         colorValue: 0xFF9C7AFF,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.evening,
       ),
       HabitPreset(
@@ -262,6 +318,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         colorValue: 0xFF00C9A7,
         scheduleType: HabitScheduleType.weekly,
         targetPerPeriod: 1,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.morning,
       ),
       HabitPreset(
@@ -271,6 +328,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         colorValue: 0xFF4CD97B,
         scheduleType: HabitScheduleType.weekly,
         targetPerPeriod: 2,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.morning,
       ),
       HabitPreset(
@@ -280,6 +338,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         colorValue: 0xFFF6C36B,
         scheduleType: HabitScheduleType.weekly,
         targetPerPeriod: 1,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.anytime,
       ),
       HabitPreset(
@@ -287,6 +346,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'حفظ آيات جديدة من القرآن',
         iconKey: 'brain',
         colorValue: 0xFF38A5FF,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.morning,
       ),
       HabitPreset(
@@ -294,6 +354,7 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'المحافظة على السنن الرواتب',
         iconKey: 'mosque',
         colorValue: 0xFFA3E635,
+        category: 'spiritual',
         timeOfDay: TimeOfDayGroup.anytime,
       ),
     ],

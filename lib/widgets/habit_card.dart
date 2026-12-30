@@ -3,6 +3,7 @@ import '../data/habit_icons.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/app_strings_v2.dart';
 import '../models/habit.dart';
+import '../screens/counter_screen.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 
@@ -80,6 +81,19 @@ class HabitCard extends StatelessWidget {
     if (picked != null) {
       await state.toggleSlipHabit(habit, date, trigger: picked);
     }
+  }
+
+  Future<void> _openCounter(BuildContext context) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => CounterScreen(
+          state: state,
+          habit: habit,
+          date: date,
+          onCompleted: onCompleted,
+        ),
+      ),
+    );
   }
 
   Future<void> _showLogProgressDialog(BuildContext context) async {
@@ -176,7 +190,24 @@ class HabitCard extends StatelessWidget {
                   ),
                 ),
                 if (!isComplete) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: habit.color.withValues(alpha: 0.16),
+                      foregroundColor: habit.color,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _openCounter(context);
+                    },
+                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                    label: Text(
+                      s.openCounterBtn,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   if (validSteps.isNotEmpty) ...[
                     Wrap(
                       alignment: WrapAlignment.center,
@@ -768,15 +799,12 @@ class HabitCard extends StatelessWidget {
                             await state.snoozeHabitToTomorrow(habit, date);
                             state.triggerHaptic();
                             if (context.mounted) {
-                              ScaffoldMessenger.of(context)
-                                ..clearSnackBars()
-                                ..showSnackBar(
-                                  SnackBar(
-                                    duration: const Duration(seconds: 3),
-                                    persist: false,
-                                    content: Text('${habit.title} — ${s.snoozedDone}'),
-                                  ),
-                                );
+                              _showUndoSnackBar(
+                                context,
+                                message: '${habit.title} — ${s.snoozedDone}',
+                                undoLabel: s.undo,
+                                onUndo: () => state.unsnoozeHabit(habit, date),
+                              );
                             }
                           },
                         ),
@@ -794,6 +822,76 @@ class HabitCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                // Inline Start Counter bar for pending counted / dhikr habits
+                if (!completed &&
+                    !skipped &&
+                    habit.goalKind == HabitGoalKind.build &&
+                    (habit.dailyTargetCount > 1 ||
+                        habit.dhikrText.trim().isNotEmpty))
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      compact ? 11 : 14,
+                      0,
+                      compact ? 11 : 14,
+                      compact ? 8 : 10,
+                    ),
+                    child: Row(
+                      children: [
+                        if (habit.dhikrText.trim().isNotEmpty)
+                          Expanded(
+                            child: Text(
+                              habit.dhikrText.trim(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          )
+                        else
+                          const Spacer(),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          onTap: () => _openCounter(context),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: habitColor.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: habitColor.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 16,
+                                  color: habitColor,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  s.startCounterBtn,
+                                  style: TextStyle(
+                                    color: habitColor,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 // Signature Habit360 bottom progress edge bar
                 SizedBox(
                   height: 3.5,
