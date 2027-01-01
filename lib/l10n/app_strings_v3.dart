@@ -8,6 +8,12 @@ extension AppStringsV3 on AppStrings {
   String get cityLabel => t('City (Weather & Prayer times)', 'المدينة (الطقس ومواقيت الصلاة)');
   String get weatherEnabledLabel =>
       t('Show weather in Today header', 'عرض الطقس أعلى شاشة اليوم');
+  String get liveWeatherBgLabel =>
+      t('Interactive weather sky background', 'خلفية الطقس التفاعلية');
+  String get liveWeatherBgDesc => t(
+        'Dynamic day/night sky with sun, moon phase, clouds, fog & rain matching live weather',
+        'سماء تفاعلية تتغير حسب الوقت والطقس (شمس، قمر، نجوم، سحب، ضباب، مطر ورعد)',
+      );
   String get weatherRefreshTooltip => t('Refresh weather', 'تحديث الطقس');
   String get weatherOffline => t('Offline', 'بدون نت');
 

@@ -7,6 +7,7 @@ import 'package:my_habit_tracker/data/egypt_cities.dart';
 import 'package:my_habit_tracker/data/prayer_times.dart';
 import 'package:my_habit_tracker/data/quran_data.dart';
 import 'package:my_habit_tracker/data/report_exporter.dart';
+import 'package:my_habit_tracker/data/weather_service.dart';
 import 'package:my_habit_tracker/main.dart';
 import 'package:my_habit_tracker/models/habit.dart';
 import 'package:my_habit_tracker/screens/counter_screen.dart';
@@ -15,6 +16,7 @@ import 'package:my_habit_tracker/screens/habit_editor_screen.dart';
 import 'package:my_habit_tracker/screens/khatmah_screen.dart';
 import 'package:my_habit_tracker/state/app_state.dart';
 import 'package:my_habit_tracker/theme/app_theme.dart';
+import 'package:my_habit_tracker/theme/starry_night_bg.dart';
 import 'package:my_habit_tracker/widgets/tab_header_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1194,5 +1196,62 @@ void main() {
 
     expect(find.text('واحد'), findsOneWidget);
     expect(find.text('×20'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Interactive live weather background renders day, night, cloud, fog, rain, and storm skies and persists toggle',
+      (WidgetTester tester) async {
+    final state = AppState();
+    await state.load();
+    expect(state.liveWeatherBgEnabled, isTrue);
+
+    await state.setLiveWeatherBgEnabled(false);
+    final backup = state.exportBackupJson();
+    final restored = AppState();
+    expect(await restored.importBackupJson(backup), isTrue);
+    expect(restored.liveWeatherBgEnabled, isFalse);
+
+    final samples = [
+      (0, true, DateTime(2027, 1, 1, 12, 0)), // clear day
+      (2, true, DateTime(2027, 1, 1, 17, 30)), // dusk partly cloudy
+      (3, true, DateTime(2027, 1, 1, 14, 0)), // overcast day
+      (45, false, DateTime(2027, 1, 1, 22, 0)), // foggy night
+      (63, false, DateTime(2027, 1, 1, 23, 0)), // rainy night
+      (95, false, DateTime(2027, 1, 1, 1, 0)), // thunderstorm night
+      (0, false, DateTime(2027, 1, 1, 21, 0)), // clear starry night + moon
+    ];
+
+    for (final (code, isDay, now) in samples) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(AppThemeMode.darkBlue),
+          home: Scaffold(
+            body: StarryNightBackground(
+              height: 180,
+              enabled: true,
+              liveWeatherEnabled: true,
+              nowOverride: now,
+              weather: WeatherSnapshot(
+                temperatureC: 20,
+                weatherCode: code,
+                isDay: isDay,
+                cityId: 'cairo',
+                fetchedAtIso: now.toUtc().toIso8601String(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(tester.takeException(), isNull);
+    }
+
+    // Verify Settings screen shows the toggle in Arabic
+    await state.setLocale(const Locale('ar'));
+    await tester.pumpWidget(HabitTrackerApp(state: state));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('خلفية الطقس التفاعلية'), findsOneWidget);
   });
 }

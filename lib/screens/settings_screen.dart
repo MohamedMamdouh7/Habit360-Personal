@@ -207,6 +207,32 @@ class SettingsScreen extends StatelessWidget {
                   const Divider(height: 12),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
+                    value: state.liveWeatherBgEnabled,
+                    activeThumbColor: palette.tealAccent,
+                    onChanged: state.setLiveWeatherBgEnabled,
+                    secondary: Icon(
+                      Icons.thunderstorm_outlined,
+                      color: palette.tealAccent,
+                    ),
+                    title: Text(
+                      s.liveWeatherBgLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.liveWeatherBgDesc,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 12),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
                     value: state.showDailyQuote,
                     activeThumbColor: palette.tealAccent,
                     onChanged: state.setShowDailyQuote,

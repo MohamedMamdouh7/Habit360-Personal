@@ -51,7 +51,9 @@ class _TodayScreenState extends State<TodayScreen> {
     final selected = state.selectedDate;
     final today = state.logicalToday();
     final isToday = formatDateKey(selected) == formatDateKey(today);
-    final onLightSky = state.starryNightEnabled && palette.isLight;
+    final onLightSky =
+        (state.starryNightEnabled || state.liveWeatherBgEnabled) &&
+            palette.isLight;
     final headerTextColor = onLightSky ? Colors.white : palette.textPrimary;
     final isWide = MediaQuery.sizeOf(context).width >= 720;
 
@@ -88,7 +90,7 @@ class _TodayScreenState extends State<TodayScreen> {
       children: [
         Column(
           children: [
-            // Top Header + Starry Night (controlled ONLY from Settings) + 7-day Week Strip
+            // Top Header + Interactive Weather / Starry Night (controlled ONLY from Settings) + 7-day Week Strip
             SizedBox(
               height: headerHeight,
               child: Stack(
@@ -97,6 +99,8 @@ class _TodayScreenState extends State<TodayScreen> {
                     child: StarryNightBackground(
                       height: headerHeight,
                       enabled: state.starryNightEnabled,
+                      liveWeatherEnabled: state.liveWeatherBgEnabled,
+                      weather: weather,
                     ),
                   ),
                   Positioned.fill(

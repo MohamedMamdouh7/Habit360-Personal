@@ -64,7 +64,8 @@ class _HabitTrackerAppState extends State<HabitTrackerApp>
       listenable: state,
       builder: (context, _) {
         final palette = AppPalette.ofMode(state.themeMode);
-        final isDarkStatusBar = !palette.isLight || state.starryNightEnabled;
+        final isDarkStatusBar =
+            !palette.isLight || state.starryNightEnabled || state.liveWeatherBgEnabled;
 
         SystemChrome.setSystemUIOverlayStyle(
           SystemUiOverlayStyle(
