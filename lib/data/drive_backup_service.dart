@@ -38,13 +38,17 @@ class GoogleDriveAuthService {
 
   static const String driveAppDataScope =
       'https://www.googleapis.com/auth/drive.appdata';
+  static const String serverClientId =
+      '774154145515-lpt2gfkqmpsl52li2oqcsvprfgkgplmj.apps.googleusercontent.com';
 
   static bool _initialized = false;
   static GoogleSignInAccount? _cachedAccount;
 
   static Future<void> _ensureInitialized() async {
     if (_initialized) return;
-    await GoogleSignIn.instance.initialize();
+    await GoogleSignIn.instance.initialize(
+      serverClientId: serverClientId,
+    );
     _initialized = true;
   }
 

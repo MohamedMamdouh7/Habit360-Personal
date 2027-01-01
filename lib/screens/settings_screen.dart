@@ -399,7 +399,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 14),
                 Center(
                   child: Text(
-                    'Habit360 Personal · v3.3.0',
+                    'Habit360 Personal · v3.3.1',
                     textDirection: TextDirection.ltr,
                     style: TextStyle(
                       color: palette.textMuted,
