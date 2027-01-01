@@ -109,47 +109,71 @@ class _TodayScreenState extends State<TodayScreen> {
                             titleColor: headerTextColor,
                             onTapTitle:
                                 !isToday ? () => state.selectDate(today) : null,
-                            leading: state.weatherEnabled
+                            leading: !isToday
                                 ? GestureDetector(
-                                    onTap: () =>
-                                        state.refreshWeather(force: true),
+                                    onTap: () => state.selectDate(today),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
+                                        horizontal: 10,
                                         vertical: 5,
                                       ),
                                       decoration: BoxDecoration(
                                         color: headerPillBg,
                                         borderRadius: BorderRadius.circular(12),
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            weather?.icon ??
-                                                Icons.cloud_outlined,
-                                            size: 15,
-                                            color: headerPillFg,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            weather != null
-                                                ? '${weather.temperatureC.round()}°'
-                                                : (state.weatherLoading
-                                                    ? '…'
-                                                    : '--°'),
-                                            textDirection: TextDirection.ltr,
-                                            style: TextStyle(
-                                              color: headerPillFg,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ],
+                                      child: Text(
+                                        s.today,
+                                        style: TextStyle(
+                                          color: headerPillFg,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
                                     ),
                                   )
-                                : null,
+                                : (state.weatherEnabled
+                                    ? GestureDetector(
+                                        onTap: () =>
+                                            state.refreshWeather(force: true),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: headerPillBg,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                weather?.icon ??
+                                                    Icons.cloud_outlined,
+                                                size: 15,
+                                                color: headerPillFg,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                weather != null
+                                                    ? '${weather.temperatureC.round()}°'
+                                                    : (state.weatherLoading
+                                                        ? '…'
+                                                        : '--°'),
+                                                textDirection:
+                                                    TextDirection.ltr,
+                                                style: TextStyle(
+                                                  color: headerPillFg,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      )
+                                    : null),
                             trailing: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,

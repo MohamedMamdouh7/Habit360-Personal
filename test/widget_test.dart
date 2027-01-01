@@ -1060,4 +1060,60 @@ void main() {
     expect(statsY, closeTo(todayY, 0.5));
     expect(settingsY, closeTo(todayY, 0.5));
   });
+
+  testWidgets(
+      'WeekStrip scrolls horizontally between weeks and Today pill replaces Weather chip when browsing another day',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final state = AppState();
+    await state.load();
+    await state.setLocale(const Locale('ar'));
+    final today = state.logicalToday();
+
+    await tester.pumpWidget(HabitTrackerApp(state: state));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // On today: Weather chip is shown, no extra Today return pill in leading
+    expect(
+      find.descendant(of: find.byType(TabHeaderBar), matching: find.text('--°')),
+      findsOneWidget,
+    );
+
+    // Swipe WeekStrip horizontally to move to an adjacent week
+    final pageView = find.byType(PageView);
+    expect(pageView, findsOneWidget);
+    await tester.drag(pageView, const Offset(300, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(formatDateKey(state.selectedDate), isNot(equals(formatDateKey(today))));
+
+    // While on another day: Weather chip hides and 'اليوم' pill appears
+    expect(
+      find.descendant(of: find.byType(TabHeaderBar), matching: find.text('--°')),
+      findsNothing,
+    );
+    final todayPill = find.descendant(
+      of: find.byType(TabHeaderBar),
+      matching: find.text('اليوم'),
+    );
+    expect(todayPill, findsOneWidget);
+
+    // Tapping 'اليوم' returns to today and restores Weather chip
+    await tester.tap(todayPill);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(formatDateKey(state.selectedDate), equals(formatDateKey(today)));
+    expect(
+      find.descendant(of: find.byType(TabHeaderBar), matching: find.text('--°')),
+      findsOneWidget,
+    );
+  });
 }
