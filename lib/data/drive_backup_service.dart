@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 class DriveBackupInfo {
   const DriveBackupInfo({
@@ -15,7 +16,137 @@ class DriveBackupInfo {
   final int? sizeBytes;
 }
 
-/// Bridges full-app encrypted/JSON backup & cross-device restore to Google Drive `appDataFolder`
+class GoogleDriveSignInResult {
+  const GoogleDriveSignInResult({
+    required this.ok,
+    this.email,
+    this.accessToken,
+    this.errorMessage,
+    this.cancelled = false,
+  });
+
+  final bool ok;
+  final String? email;
+  final String? accessToken;
+  final String? errorMessage;
+  final bool cancelled;
+}
+
+/// Manages one-tap Google Sign-In and automatic token refresh for Drive `appDataFolder`.
+class GoogleDriveAuthService {
+  GoogleDriveAuthService._();
+
+  static const String driveAppDataScope =
+      'https://www.googleapis.com/auth/drive.appdata';
+
+  static bool _initialized = false;
+  static GoogleSignInAccount? _cachedAccount;
+
+  static Future<void> _ensureInitialized() async {
+    if (_initialized) return;
+    await GoogleSignIn.instance.initialize();
+    _initialized = true;
+  }
+
+  /// Launches Google Sign-In and requests only the private `drive.appdata` scope.
+  static Future<GoogleDriveSignInResult> signIn({required bool isAr}) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return GoogleDriveSignInResult(
+        ok: false,
+        errorMessage: isAr
+            ? 'تسجيل الدخول المباشر متاح على أندرويد فقط'
+            : 'Direct Google Sign-In is available on Android only',
+      );
+    }
+    try {
+      await _ensureInitialized();
+      final account = await GoogleSignIn.instance.authenticate(
+        scopeHint: const [driveAppDataScope],
+      );
+      _cachedAccount = account;
+
+      final auth = await account.authorizationClient.authorizationForScopes(
+            const [driveAppDataScope],
+          ) ??
+          await account.authorizationClient.authorizeScopes(
+            const [driveAppDataScope],
+          );
+
+      final token = auth.accessToken.trim();
+      if (token.isEmpty) {
+        return GoogleDriveSignInResult(
+          ok: false,
+          errorMessage: isAr
+              ? 'تعذر الحصول على صلاحية Google Drive'
+              : 'Could not obtain Google Drive access token',
+        );
+      }
+
+      return GoogleDriveSignInResult(
+        ok: true,
+        email: account.email,
+        accessToken: token,
+      );
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        return GoogleDriveSignInResult(
+          ok: false,
+          cancelled: true,
+          errorMessage: isAr ? 'تم إلغاء تسجيل الدخول' : 'Sign-in cancelled',
+        );
+      }
+      final detail = e.description ?? e.code.name;
+      return GoogleDriveSignInResult(
+        ok: false,
+        errorMessage: isAr
+            ? 'فشل تسجيل الدخول بـ Google ($detail). تأكد من إعداد OAuth Client ID وبصمة SHA-1 في Google Cloud.'
+            : 'Google Sign-In failed ($detail). Check OAuth Client ID & SHA-1 in Google Cloud.',
+      );
+    } catch (e) {
+      return GoogleDriveSignInResult(
+        ok: false,
+        errorMessage: isAr
+            ? 'تعذر الاتصال بخدمة Google ($e)'
+            : 'Could not connect to Google ($e)',
+      );
+    }
+  }
+
+  /// Attempts to silently refresh the Drive access token without showing UI.
+  static Future<String?> refreshTokenSilently() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      await _ensureInitialized();
+      GoogleSignInAccount? account = _cachedAccount;
+      if (account == null) {
+        final attempt = GoogleSignIn.instance.attemptLightweightAuthentication();
+        if (attempt != null) {
+          account = await attempt;
+          _cachedAccount = account;
+        }
+      }
+      if (account == null) return null;
+      final auth = await account.authorizationClient.authorizationForScopes(
+        const [driveAppDataScope],
+      );
+      final token = auth?.accessToken.trim();
+      return (token != null && token.isNotEmpty) ? token : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> signOut() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _ensureInitialized();
+      _cachedAccount = null;
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
+  }
+}
+
+/// Bridges full-app JSON backup & cross-device restore to Google Drive `appDataFolder`
 /// using the existing native Android MethodChannel & WorkManager infrastructure.
 class GoogleDriveBackupService {
   GoogleDriveBackupService._();

@@ -282,7 +282,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         FilledButton.tonal(
                           onPressed: () async {
                             await state.performAutoBackup();
-                            if (state.driveBackupToken.isNotEmpty) {
+                            if (state.driveBackupToken.isNotEmpty ||
+                                (state.driveAccountEmail?.isNotEmpty ?? false)) {
                               await state.backupAllToDriveNow();
                             }
                             if (context.mounted) {
@@ -398,7 +399,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 14),
                 Center(
                   child: Text(
-                    'Habit360 Personal · v3.2.0',
+                    'Habit360 Personal · v3.3.0',
                     textDirection: TextDirection.ltr,
                     style: TextStyle(
                       color: palette.textMuted,
@@ -1677,31 +1678,117 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
+                if (state.driveAccountEmail != null &&
+                    state.driveAccountEmail!.isNotEmpty)
+                  ListTile(
+                    leading: Icon(
+                      Icons.verified_user_rounded,
+                      color: palette.tealAccent,
+                    ),
+                    title: Text(
+                      state.driveAccountEmail!,
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.isAr
+                          ? 'متصل بحساب Google · تجديد التوكن تلقائي'
+                          : 'Connected · auto-refreshing token',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        await state.signOutDrive();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context)
+                            ..clearSnackBars()
+                            ..showSnackBar(
+                              SnackBar(
+                                duration: const Duration(seconds: 3),
+                                persist: false,
+                                content: Text(
+                                  s.isAr
+                                      ? 'تم تسجيل الخروج من Google Drive'
+                                      : 'Signed out of Google Drive',
+                                ),
+                              ),
+                            );
+                        }
+                      },
+                      child: Text(s.isAr ? 'خروج' : 'Sign out'),
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () async {
+                          final res = await state.signInDriveWithGoogle();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context)
+                              ..clearSnackBars()
+                              ..showSnackBar(
+                                SnackBar(
+                                  duration: const Duration(seconds: 3),
+                                  persist: false,
+                                  content: Text(res.message),
+                                ),
+                              );
+                          }
+                        },
+                        icon: const Icon(Icons.login_rounded, size: 20),
+                        label: Text(
+                          s.isAr
+                              ? 'تسجيل الدخول بـ Google (ضغطة واحدة)'
+                              : 'Sign in with Google (One-Tap)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
+                  dense: true,
                   leading: Icon(
                     Icons.key_rounded,
+                    size: 18,
                     color: state.driveBackupToken.isNotEmpty
                         ? palette.tealAccent
                         : palette.textMuted,
                   ),
                   title: Text(
-                    s.isAr ? 'ربط رمز حساب Google Drive' : 'Google Drive Token',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: Text(
-                    state.driveBackupToken.isNotEmpty
-                        ? '••••••••${state.driveBackupToken.length >= 4 ? state.driveBackupToken.substring(state.driveBackupToken.length - 4) : ""}'
-                        : (s.isAr
-                            ? 'مطلوب للرفع والاسترجاع المباشر على Drive (أو استخدم المجلد المحلي عبر SAF)'
-                            : 'Required for direct Drive cloud upload/restore'),
+                    s.isAr
+                        ? 'خيار متقدم: رمز يدوي (Token)'
+                        : 'Advanced: Manual OAuth Token',
                     style: TextStyle(
                       color: palette.textSecondary,
-                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
                     ),
                   ),
+                  subtitle: state.driveBackupToken.isNotEmpty
+                      ? Text(
+                          '••••••••${state.driveBackupToken.length >= 4 ? state.driveBackupToken.substring(state.driveBackupToken.length - 4) : ""}',
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(
+                            color: palette.textMuted,
+                            fontSize: 11.5,
+                          ),
+                        )
+                      : null,
                   onTap: () => _showFullDriveTokenDialog(context),
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),

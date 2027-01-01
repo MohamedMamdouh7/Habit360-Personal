@@ -105,6 +105,7 @@ class AppState extends ChangeNotifier {
   // Full Google Drive Cloud Backup (appDataFolder)
   bool _driveBackupEnabled = false;
   String _driveBackupToken = '';
+  String? _driveAccountEmail;
   String? _driveBackupLastIso;
   String? _driveBackupLastHash;
   String _driveBackupLastStatus = '';
@@ -261,6 +262,7 @@ class AppState extends ChangeNotifier {
   List<ChallengeItem> get challenges => List.unmodifiable(_challenges);
   bool get driveBackupEnabled => _driveBackupEnabled;
   String get driveBackupToken => _driveBackupToken;
+  String? get driveAccountEmail => _driveAccountEmail;
   String? get driveBackupLastIso => _driveBackupLastIso;
   String? get driveBackupLastHash => _driveBackupLastHash;
   String get driveBackupLastStatus => _driveBackupLastStatus;
@@ -616,6 +618,7 @@ class AppState extends ChangeNotifier {
           'khatmahPlan': _khatmahPlan.toJson(),
           'driveBackupEnabled': _driveBackupEnabled,
           'driveBackupToken': _driveBackupToken,
+          'driveAccountEmail': _driveAccountEmail,
           'driveBackupLastIso': _driveBackupLastIso,
           'driveBackupLastHash': _driveBackupLastHash,
           'driveBackupLastStatus': _driveBackupLastStatus,
@@ -712,6 +715,7 @@ class AppState extends ChangeNotifier {
           : const KhatmahPlan();
       _driveBackupEnabled = settings['driveBackupEnabled'] as bool? ?? false;
       _driveBackupToken = settings['driveBackupToken'] as String? ?? '';
+      _driveAccountEmail = settings['driveAccountEmail'] as String?;
       _driveBackupLastIso = settings['driveBackupLastIso'] as String?;
       _driveBackupLastHash = settings['driveBackupLastHash'] as String?;
       _driveBackupLastStatus =
@@ -1043,6 +1047,53 @@ class AppState extends ChangeNotifier {
     await _persist();
   }
 
+  /// One-tap Google Sign-In scoped only to `drive.appdata`.
+  Future<({bool ok, String message})> signInDriveWithGoogle() async {
+    final res = await GoogleDriveAuthService.signIn(isAr: isAr);
+    if (res.ok && res.accessToken != null && res.accessToken!.isNotEmpty) {
+      _driveAccountEmail = res.email;
+      _driveBackupToken = res.accessToken!;
+      _driveBackupEnabled = true;
+      _driveBackupLastStatus = isAr
+          ? 'تم الربط بحساب ${res.email ?? "Google"}'
+          : 'Connected as ${res.email ?? "Google"}';
+      notifyListeners();
+      await _persist();
+      return (ok: true, message: _driveBackupLastStatus);
+    }
+    final msg = res.errorMessage ??
+        (isAr ? 'تعذر تسجيل الدخول بـ Google' : 'Google Sign-In failed');
+    if (!res.cancelled) {
+      _driveBackupLastStatus = msg;
+      notifyListeners();
+      await _persist();
+    }
+    return (ok: false, message: msg);
+  }
+
+  Future<void> signOutDrive() async {
+    await GoogleDriveAuthService.signOut();
+    _driveAccountEmail = null;
+    _driveBackupToken = '';
+    _driveBackupLastStatus =
+        isAr ? 'تم تسجيل الخروج من Google Drive' : 'Signed out of Google Drive';
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<String> _resolveDriveToken() async {
+    if (_driveAccountEmail != null && _driveAccountEmail!.isNotEmpty) {
+      final fresh = await GoogleDriveAuthService.refreshTokenSilently();
+      if (fresh != null && fresh.isNotEmpty) {
+        if (fresh != _driveBackupToken) {
+          _driveBackupToken = fresh;
+        }
+        return fresh;
+      }
+    }
+    return _driveBackupToken.trim();
+  }
+
   /// Uploads full state JSON to Google Drive `appDataFolder` via WorkManager (and local SAF if configured).
   Future<bool> backupAllToDriveNow({bool force = false}) async {
     final payload = exportBackupJson();
@@ -1051,9 +1102,11 @@ class AppState extends ChangeNotifier {
     // Always try saving a local full backup inside SAF folder if picked
     await GoogleDriveBackupService.writeLocalFullBackup(payload);
 
-    if (_driveBackupToken.trim().isEmpty) {
-      _driveBackupLastStatus =
-          isAr ? 'أضف رمز دخول Google Drive أولاً' : 'Add Google Drive token first';
+    final token = await _resolveDriveToken();
+    if (token.isEmpty) {
+      _driveBackupLastStatus = isAr
+          ? 'سجّل الدخول بحساب Google أولاً'
+          : 'Sign in with Google first';
       notifyListeners();
       await _persist();
       return false;
@@ -1070,7 +1123,7 @@ class AppState extends ChangeNotifier {
     final queued = await GoogleDriveBackupService.enqueueUpload(
       content: payload,
       hash: hash,
-      accessToken: _driveBackupToken,
+      accessToken: token,
       force: force,
     );
     if (queued) {
@@ -1090,9 +1143,10 @@ class AppState extends ChangeNotifier {
 
   /// Downloads and restores the full backup JSON from Google Drive `appDataFolder`.
   Future<bool> restoreAllFromDrive() async {
-    if (_driveBackupToken.trim().isEmpty) return false;
+    final token = await _resolveDriveToken();
+    if (token.isEmpty) return false;
     final jsonText = await GoogleDriveBackupService.downloadBackup(
-      accessToken: _driveBackupToken,
+      accessToken: token,
     );
     if (jsonText == null || jsonText.trim().isEmpty) return false;
     final ok = await importBackupJson(jsonText);
