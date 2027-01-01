@@ -190,10 +190,14 @@ void main() {
     expect(state.countForDate('dhikr_ui', dateOnly(DateTime.now())), 600);
     expect(state.isCompletedOnDate(state.activeHabits.first, dateOnly(DateTime.now())), isFalse);
 
-    // Navigate to Settings and verify "Load sample habits" is gone
+    // Navigate to Settings Hub and open Appearance sub-page
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('المظهر والخلفية'), findsOneWidget);
     expect(find.text('إضافة عادات تجريبية'), findsNothing);
+    await tester.tap(find.text('المظهر والخلفية'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('السماء المرصعة بالنجوم'), findsOneWidget);
   });
 
@@ -1260,12 +1264,16 @@ void main() {
       expect(tester.takeException(), isNull);
     }
 
-    // Verify Settings screen shows the toggle in Arabic
+    // Verify Settings Hub shows categories and Appearance sub-page has the toggle
     await state.setLocale(const Locale('ar'));
     await tester.pumpWidget(HabitTrackerApp(state: state));
     await tester.pump(const Duration(milliseconds: 250));
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('المظهر والخلفية'), findsOneWidget);
+    await tester.tap(find.text('المظهر والخلفية'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('خلفية الطقس التفاعلية'), findsOneWidget);
   });
 }

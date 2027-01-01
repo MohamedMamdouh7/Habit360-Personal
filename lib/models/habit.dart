@@ -962,3 +962,80 @@ class KhatmahPlan {
     );
   }
 }
+
+enum HapticStrength { light, medium, heavy }
+
+enum TickSoundStyle { off, softBead, system }
+
+/// Weekly or 30-day habit challenge with daily check-in tracking.
+class ChallengeItem {
+  const ChallengeItem({
+    required this.id,
+    required this.title,
+    required this.targetDays,
+    required this.startDateIso,
+    this.completedDates = const [],
+    this.iconKey = 'star',
+    this.colorValue = 0xFF00C9A7,
+  });
+
+  final String id;
+  final String title;
+  final int targetDays;
+  final String startDateIso;
+  final List<String> completedDates;
+  final String iconKey;
+  final int colorValue;
+
+  int get completedCount => completedDates.length;
+  bool get isCompleted => completedCount >= targetDays;
+  double get progressRatio =>
+      targetDays <= 0 ? 0.0 : (completedCount / targetDays).clamp(0.0, 1.0);
+
+  bool isDoneOn(DateTime date) => completedDates.contains(formatDateKey(date));
+
+  ChallengeItem copyWith({
+    String? title,
+    int? targetDays,
+    String? startDateIso,
+    List<String>? completedDates,
+    String? iconKey,
+    int? colorValue,
+  }) {
+    return ChallengeItem(
+      id: id,
+      title: title ?? this.title,
+      targetDays: targetDays ?? this.targetDays,
+      startDateIso: startDateIso ?? this.startDateIso,
+      completedDates: completedDates ?? this.completedDates,
+      iconKey: iconKey ?? this.iconKey,
+      colorValue: colorValue ?? this.colorValue,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'targetDays': targetDays,
+        'startDateIso': startDateIso,
+        'completedDates': completedDates,
+        'iconKey': iconKey,
+        'colorValue': colorValue,
+      };
+
+  factory ChallengeItem.fromJson(Map<String, dynamic> json) {
+    final rawDates = json['completedDates'];
+    return ChallengeItem(
+      id: json['id'] as String? ?? 'c_${DateTime.now().microsecondsSinceEpoch}',
+      title: json['title'] as String? ?? '',
+      targetDays: ((json['targetDays'] as num?)?.toInt() ?? 7).clamp(1, 365),
+      startDateIso:
+          json['startDateIso'] as String? ?? formatDateKey(DateTime.now()),
+      completedDates: rawDates is List
+          ? rawDates.map((e) => e.toString()).toList()
+          : const [],
+      iconKey: json['iconKey'] as String? ?? 'star',
+      colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF00C9A7,
+    );
+  }
+}

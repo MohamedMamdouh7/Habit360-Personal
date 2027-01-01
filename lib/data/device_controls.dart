@@ -51,6 +51,14 @@ class DeviceControls {
     } catch (_) {}
   }
 
+  /// Plays a gentle native Tasbih bead tick ('softBead', 'system', or 'off').
+  static Future<void> playTasbihTick(String style) async {
+    if (kIsWeb || style == 'off') return;
+    try {
+      await _channel.invokeMethod<void>('playTasbihTick', {'style': style});
+    } catch (_) {}
+  }
+
   /// Renders a native Arabic RTL PDF report into cacheDir and returns the absolute file path.
   static Future<String?> exportArabicPdf({
     required String fileName,

@@ -8,6 +8,10 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
 import android.text.Layout
@@ -16,6 +20,9 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.view.KeyEvent
 import android.view.WindowManager
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -164,6 +171,19 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(null)
                     }
 
+                    "playTasbihTick" -> {
+                        val style = call.argument<String>("style") ?: "softBead"
+                        try {
+                            if (style == "system") {
+                                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                                am?.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.5f)
+                            } else if (style == "softBead") {
+                                playSoftWoodBeadTick()
+                            }
+                        } catch (_: Exception) {}
+                        result.success(null)
+                    }
+
                     "exportArabicPdf" -> {
                         val fileName = call.argument<String>("fileName") ?: "habit360_report.pdf"
                         val title = call.argument<String>("title") ?: "تقرير عاداتي"
@@ -301,9 +321,151 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }
 
+                    "enqueueFullDriveBackup" -> {
+                        try {
+                            val fileName = call.argument<String>("fileName") ?: "habit360_full_backup.json"
+                            val content = call.argument<String>("content") ?: ""
+                            val hash = call.argument<String>("hash") ?: ""
+                            val accessToken = call.argument<String>("accessToken") ?: ""
+                            val force = call.argument<Boolean>("force") ?: false
+
+                            val constraints = Constraints.Builder()
+                                .setRequiredNetworkType(NetworkType.CONNECTED)
+                                .build()
+
+                            val request = OneTimeWorkRequestBuilder<DriveFullBackupWorker>()
+                                .setConstraints(constraints)
+                                .setInputData(
+                                    workDataOf(
+                                        "fileName" to fileName,
+                                        "content" to content,
+                                        "hash" to hash,
+                                        "accessToken" to accessToken,
+                                        "force" to force
+                                    )
+                                )
+                                .build()
+
+                            WorkManager.getInstance(this).enqueueUniqueWork(
+                                "habit360_full_drive_backup",
+                                ExistingWorkPolicy.REPLACE,
+                                request
+                            )
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "restoreFullDriveBackup" -> {
+                        val fileName = call.argument<String>("fileName") ?: "habit360_full_backup.json"
+                        val accessToken = call.argument<String>("accessToken") ?: ""
+                        if (accessToken.isBlank()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            val data = try {
+                                DriveFullBackupWorker.downloadAppDataFile(accessToken, fileName)
+                            } catch (_: Exception) {
+                                null
+                            }
+                            runOnUiThread { result.success(data) }
+                        }.start()
+                    }
+
+                    "getDriveBackupInfo" -> {
+                        val fileName = call.argument<String>("fileName") ?: "habit360_full_backup.json"
+                        val accessToken = call.argument<String>("accessToken") ?: ""
+                        if (accessToken.isBlank()) {
+                            result.success(mapOf("exists" to false))
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            val info = try {
+                                DriveFullBackupWorker.fetchAppDataFileInfo(accessToken, fileName)
+                            } catch (_: Exception) {
+                                mapOf("exists" to false)
+                            }
+                            runOnUiThread { result.success(info) }
+                        }.start()
+                    }
+
+                    "writeLocalFullBackup" -> {
+                        val fileName = call.argument<String>("fileName") ?: "habit360_full_backup.json"
+                        val content = call.argument<String>("content") ?: ""
+                        val uriStr = prefs.getString("saf_folder_uri", null)
+                        if (uriStr.isNullOrBlank()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val rootDoc = DocumentFile.fromTreeUri(this, Uri.parse(uriStr))
+                            if (rootDoc == null || !rootDoc.canWrite()) {
+                                result.success(false)
+                                return@setMethodCallHandler
+                            }
+                            val targetDir = rootDoc.findFile("Habit360Backups")
+                                ?: rootDoc.createDirectory("Habit360Backups")
+                                ?: rootDoc
+                            val existing = targetDir.findFile(fileName)
+                            val targetFile = existing
+                                ?: targetDir.createFile("application/json", fileName)
+                            if (targetFile == null) {
+                                result.success(false)
+                                return@setMethodCallHandler
+                            }
+                            contentResolver.openOutputStream(targetFile.uri, "wt")?.use { out ->
+                                out.write(content.toByteArray(Charsets.UTF_8))
+                                out.flush()
+                            }
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun playSoftWoodBeadTick() {
+        Thread {
+            try {
+                val sampleRate = 22050
+                val numSamples = (sampleRate * 0.038).toInt() // ~38ms soft bead click
+                val buffer = ShortArray(numSamples)
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate
+                    val env = exp(-t * 115.0)
+                    val tone = 0.65 * sin(2.0 * PI * 920.0 * t) +
+                        0.35 * sin(2.0 * PI * 1480.0 * t)
+                    buffer[i] = (tone * env * 12000.0).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                }
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(buffer.size * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+                track.write(buffer, 0, buffer.size)
+                track.play()
+                Thread.sleep(60)
+                track.release()
+            } catch (_: Exception) {}
+        }.start()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

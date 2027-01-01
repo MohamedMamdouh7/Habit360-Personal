@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/backup_crypto.dart';
+import '../data/device_controls.dart';
 import '../data/do7a_sync_service.dart';
+import '../data/drive_backup_service.dart';
 import '../data/egypt_cities.dart';
 import '../data/home_widget_service.dart';
 import '../data/notification_service.dart';
@@ -75,7 +77,9 @@ class AppState extends ChangeNotifier {
   String? _vacationEndIso;
   bool _compactView = false;
   bool _hapticsEnabled = true;
+  HapticStrength _hapticStrength = HapticStrength.medium;
   bool _soundEnabled = true;
+  TickSoundStyle _tickSoundStyle = TickSoundStyle.softBead;
   bool _celebrationEnabled = true;
   String _cityId = 'cairo';
   bool _weatherEnabled = true;
@@ -85,6 +89,8 @@ class AppState extends ChangeNotifier {
   bool _keepScreenOn = true;
   double _dhikrFontSize = 22.0;
   KhatmahPlan _khatmahPlan = const KhatmahPlan();
+  final Map<String, int> _adhkarProgress = {};
+  final List<ChallengeItem> _challenges = [];
   AppFontScale _fontScale = AppFontScale.medium;
   List<String> _visibleNavTabs = List<String>.from(kAllNavTabIds);
   final Set<String> _hiddenCategories = {};
@@ -95,6 +101,13 @@ class AppState extends ChangeNotifier {
   bool _freezeQuotaEnabled = false;
   int _monthlyFreezeLimit = 3;
   String? _lastAutoBackupIso;
+
+  // Full Google Drive Cloud Backup (appDataFolder)
+  bool _driveBackupEnabled = false;
+  String _driveBackupToken = '';
+  String? _driveBackupLastIso;
+  String? _driveBackupLastHash;
+  String _driveBackupLastStatus = '';
 
   // Do7a Hub One-Way Summary Push
   String? _do7aSafFolderName;
@@ -121,15 +134,31 @@ class AppState extends ChangeNotifier {
     return dateOnly(ts);
   }
 
-  /// Light haptic wrapper honoring [hapticsEnabled].
+  /// Haptic feedback wrapper honoring [hapticsEnabled] and [hapticStrength].
   void triggerHaptic({bool medium = false, bool heavy = false}) {
     if (!_hapticsEnabled) return;
     if (heavy) {
       HapticFeedback.heavyImpact();
-    } else if (medium) {
-      HapticFeedback.mediumImpact();
-    } else {
-      HapticFeedback.lightImpact();
+      return;
+    }
+    if (medium) {
+      switch (_hapticStrength) {
+        case HapticStrength.light:
+          HapticFeedback.lightImpact();
+        case HapticStrength.medium:
+          HapticFeedback.mediumImpact();
+        case HapticStrength.heavy:
+          HapticFeedback.heavyImpact();
+      }
+      return;
+    }
+    switch (_hapticStrength) {
+      case HapticStrength.light:
+        HapticFeedback.selectionClick();
+      case HapticStrength.medium:
+        HapticFeedback.lightImpact();
+      case HapticStrength.heavy:
+        HapticFeedback.mediumImpact();
     }
   }
 
@@ -139,6 +168,12 @@ class AppState extends ChangeNotifier {
     try {
       SystemSound.play(SystemSoundType.click);
     } catch (_) {}
+  }
+
+  /// Plays soft wooden Tasbih bead click or system click according to [tickSoundStyle].
+  void triggerTickSound() {
+    if (!_soundEnabled || _tickSoundStyle == TickSoundStyle.off) return;
+    DeviceControls.playTasbihTick(_tickSoundStyle.name);
   }
 
   // --- Getters ---
@@ -210,7 +245,9 @@ class AppState extends ChangeNotifier {
   String? get vacationEndIso => _vacationEndIso;
   bool get compactView => _compactView;
   bool get hapticsEnabled => _hapticsEnabled;
+  HapticStrength get hapticStrength => _hapticStrength;
   bool get soundEnabled => _soundEnabled;
+  TickSoundStyle get tickSoundStyle => _tickSoundStyle;
   bool get celebrationEnabled => _celebrationEnabled;
   String get cityId => _cityId;
   EgyptCity get currentCity => egyptCityById(_cityId);
@@ -221,6 +258,12 @@ class AppState extends ChangeNotifier {
   bool get keepScreenOn => _keepScreenOn;
   double get dhikrFontSize => _dhikrFontSize;
   KhatmahPlan get khatmahPlan => _khatmahPlan;
+  List<ChallengeItem> get challenges => List.unmodifiable(_challenges);
+  bool get driveBackupEnabled => _driveBackupEnabled;
+  String get driveBackupToken => _driveBackupToken;
+  String? get driveBackupLastIso => _driveBackupLastIso;
+  String? get driveBackupLastHash => _driveBackupLastHash;
+  String get driveBackupLastStatus => _driveBackupLastStatus;
   AppFontScale get fontScale => _fontScale;
   List<String> get visibleNavTabs => List.unmodifiable(_visibleNavTabs);
   Set<String> get hiddenCategories => Set.unmodifiable(_hiddenCategories);
@@ -560,7 +603,9 @@ class AppState extends ChangeNotifier {
           'vacationEndIso': _vacationEndIso,
           'compactView': _compactView,
           'hapticsEnabled': _hapticsEnabled,
+          'hapticStrength': _hapticStrength.name,
           'soundEnabled': _soundEnabled,
+          'tickSoundStyle': _tickSoundStyle.name,
           'celebrationEnabled': _celebrationEnabled,
           'cityId': _cityId,
           'weatherEnabled': _weatherEnabled,
@@ -569,6 +614,11 @@ class AppState extends ChangeNotifier {
           'keepScreenOn': _keepScreenOn,
           'dhikrFontSize': _dhikrFontSize,
           'khatmahPlan': _khatmahPlan.toJson(),
+          'driveBackupEnabled': _driveBackupEnabled,
+          'driveBackupToken': _driveBackupToken,
+          'driveBackupLastIso': _driveBackupLastIso,
+          'driveBackupLastHash': _driveBackupLastHash,
+          'driveBackupLastStatus': _driveBackupLastStatus,
           'fontScale': _fontScale.name,
           'visibleNavTabs': _visibleNavTabs,
           'hiddenCategories': _hiddenCategories.toList(),
@@ -590,6 +640,8 @@ class AppState extends ChangeNotifier {
         'notes': _notes,
         'subtaskLogs': _subtaskLogs,
         'slipTriggers': _slipTriggers,
+        'adhkarProgress': _adhkarProgress,
+        'challenges': _challenges.map((c) => c.toJson()).toList(),
         'todos': _todos.map((t) => t.toJson()).toList(),
         'focusSessions': _focusSessions.map((f) => f.toJson()).toList(),
         'trash': _trash.map((tr) => tr.toJson()).toList(),
@@ -632,7 +684,15 @@ class AppState extends ChangeNotifier {
       _vacationEndIso = settings['vacationEndIso'] as String?;
       _compactView = settings['compactView'] as bool? ?? false;
       _hapticsEnabled = settings['hapticsEnabled'] as bool? ?? true;
+      _hapticStrength = HapticStrength.values.firstWhere(
+        (e) => e.name == settings['hapticStrength'],
+        orElse: () => HapticStrength.medium,
+      );
       _soundEnabled = settings['soundEnabled'] as bool? ?? true;
+      _tickSoundStyle = TickSoundStyle.values.firstWhere(
+        (e) => e.name == settings['tickSoundStyle'],
+        orElse: () => TickSoundStyle.softBead,
+      );
       _celebrationEnabled = settings['celebrationEnabled'] as bool? ?? true;
       _cityId = settings['cityId'] as String? ?? 'cairo';
       _weatherEnabled = settings['weatherEnabled'] as bool? ?? true;
@@ -650,6 +710,12 @@ class AppState extends ChangeNotifier {
       _khatmahPlan = khatmahRaw is Map
           ? KhatmahPlan.fromJson(Map<String, dynamic>.from(khatmahRaw))
           : const KhatmahPlan();
+      _driveBackupEnabled = settings['driveBackupEnabled'] as bool? ?? false;
+      _driveBackupToken = settings['driveBackupToken'] as String? ?? '';
+      _driveBackupLastIso = settings['driveBackupLastIso'] as String?;
+      _driveBackupLastHash = settings['driveBackupLastHash'] as String?;
+      _driveBackupLastStatus =
+          settings['driveBackupLastStatus'] as String? ?? '';
       _fontScale = AppFontScale.values.firstWhere(
         (f) => f.name == settings['fontScale'],
         orElse: () => AppFontScale.medium,
@@ -745,6 +811,27 @@ class AppState extends ChangeNotifier {
           inner[dayEntry.key.toString()] = dayEntry.value.toString();
         }
         _slipTriggers[entry.key] = inner;
+      }
+    }
+
+    _adhkarProgress.clear();
+    final adhkarRaw = map['adhkarProgress'];
+    if (adhkarRaw is Map) {
+      for (final entry in adhkarRaw.entries) {
+        _adhkarProgress[entry.key.toString()] =
+            (entry.value as num?)?.toInt() ?? 0;
+      }
+    }
+
+    _challenges.clear();
+    final challengesRaw = map['challenges'];
+    if (challengesRaw is List) {
+      for (final item in challengesRaw) {
+        if (item is Map<String, dynamic>) {
+          _challenges.add(ChallengeItem.fromJson(item));
+        } else if (item is Map) {
+          _challenges.add(ChallengeItem.fromJson(Map<String, dynamic>.from(item)));
+        }
       }
     }
 
@@ -864,6 +951,158 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     await _persist();
+  }
+
+  Future<void> setHapticStrength(HapticStrength strength) async {
+    _hapticStrength = strength;
+    triggerHaptic(medium: true);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setTickSoundStyle(TickSoundStyle style) async {
+    _tickSoundStyle = style;
+    if (style != TickSoundStyle.off && _soundEnabled) {
+      DeviceControls.playTasbihTick(style.name);
+    }
+    notifyListeners();
+    await _persist();
+  }
+
+  // --- Split Morning / Evening Adhkar Progress ---
+  String _adhkarKey(DateTime date, String id) => '${formatDateKey(date)}:$id';
+
+  int adhkarCountFor(DateTime date, String id) {
+    return _adhkarProgress[_adhkarKey(date, id)] ?? 0;
+  }
+
+  Future<void> tapAdhkarItem(DateTime date, String id, int maxCount) async {
+    final key = _adhkarKey(date, id);
+    final curr = _adhkarProgress[key] ?? 0;
+    if (curr >= maxCount) return;
+    _adhkarProgress[key] = curr + 1;
+    if (curr + 1 >= maxCount) {
+      triggerHaptic(heavy: true);
+    } else {
+      triggerHaptic();
+    }
+    triggerTickSound();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> resetAdhkarSection(DateTime date, List<String> ids) async {
+    final prefix = '${formatDateKey(date)}:';
+    for (final id in ids) {
+      _adhkarProgress.remove('$prefix$id');
+    }
+    notifyListeners();
+    await _persist();
+  }
+
+  // --- Challenges (Weekly / 30-day) ---
+  Future<void> addChallenge(ChallengeItem item) async {
+    _challenges.add(item);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> toggleChallengeDay(String challengeId, DateTime date) async {
+    final idx = _challenges.indexWhere((c) => c.id == challengeId);
+    if (idx == -1) return;
+    final current = _challenges[idx];
+    final key = formatDateKey(date);
+    final nextDates = List<String>.from(current.completedDates);
+    if (nextDates.contains(key)) {
+      nextDates.remove(key);
+    } else {
+      nextDates.add(key);
+      triggerHaptic(medium: true);
+    }
+    _challenges[idx] = current.copyWith(completedDates: nextDates);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deleteChallenge(String challengeId) async {
+    _challenges.removeWhere((c) => c.id == challengeId);
+    notifyListeners();
+    await _persist();
+  }
+
+  // --- Google Drive Full Backup & Cross-Device Restore ---
+  Future<void> setDriveBackupEnabled(bool value) async {
+    _driveBackupEnabled = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDriveBackupToken(String token) async {
+    _driveBackupToken = token.trim();
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Uploads full state JSON to Google Drive `appDataFolder` via WorkManager (and local SAF if configured).
+  Future<bool> backupAllToDriveNow({bool force = false}) async {
+    final payload = exportBackupJson();
+    final hash = GoogleDriveBackupService.computeHash(payload);
+
+    // Always try saving a local full backup inside SAF folder if picked
+    await GoogleDriveBackupService.writeLocalFullBackup(payload);
+
+    if (_driveBackupToken.trim().isEmpty) {
+      _driveBackupLastStatus =
+          isAr ? 'أضف رمز دخول Google Drive أولاً' : 'Add Google Drive token first';
+      notifyListeners();
+      await _persist();
+      return false;
+    }
+
+    if (!force && _driveBackupLastHash == hash) {
+      _driveBackupLastStatus =
+          isAr ? 'لا توجد تغييرات جديدة (0 KB)' : 'No changes (0 KB)';
+      notifyListeners();
+      await _persist();
+      return true;
+    }
+
+    final queued = await GoogleDriveBackupService.enqueueUpload(
+      content: payload,
+      hash: hash,
+      accessToken: _driveBackupToken,
+      force: force,
+    );
+    if (queued) {
+      _driveBackupLastHash = hash;
+      _driveBackupLastIso = DateTime.now().toIso8601String();
+      _driveBackupLastStatus = isAr
+          ? 'تمت جدولة الرفع على Google Drive'
+          : 'Backup queued for Google Drive';
+    } else {
+      _driveBackupLastStatus =
+          isAr ? 'تعذر جدولة الرفع على هذا الجهاز' : 'Could not queue backup';
+    }
+    notifyListeners();
+    await _persist();
+    return queued;
+  }
+
+  /// Downloads and restores the full backup JSON from Google Drive `appDataFolder`.
+  Future<bool> restoreAllFromDrive() async {
+    if (_driveBackupToken.trim().isEmpty) return false;
+    final jsonText = await GoogleDriveBackupService.downloadBackup(
+      accessToken: _driveBackupToken,
+    );
+    if (jsonText == null || jsonText.trim().isEmpty) return false;
+    final ok = await importBackupJson(jsonText);
+    if (ok) {
+      _driveBackupLastStatus =
+          isAr ? 'تم استرجاع النسخة من Google Drive بنجاح' : 'Restored from Drive';
+      notifyListeners();
+      await _persist();
+    }
+    return ok;
   }
 
   Future<void> setShowDailyQuote(bool value) async {

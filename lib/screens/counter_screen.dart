@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../data/device_controls.dart';
 import '../l10n/app_strings.dart';
@@ -118,9 +117,7 @@ class _CounterScreenState extends State<CounterScreen> {
 
     if (_remainingTotal == 0) {
       widget.state.triggerHaptic(heavy: true);
-      if (widget.state.soundEnabled) {
-        SystemSound.play(SystemSoundType.click);
-      }
+      widget.state.triggerTickSound();
       _completionShown = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showCompletionDialog();
@@ -131,13 +128,13 @@ class _CounterScreenState extends State<CounterScreen> {
     if (newStep != prevStep) {
       // Distinct feedback when advancing to the next dhikr in a sequence
       widget.state.triggerHaptic(heavy: true);
-      if (widget.state.soundEnabled) {
-        SystemSound.play(SystemSoundType.click);
-      }
+      widget.state.triggerTickSound();
     } else if (_sessionTaps > 0 && _sessionTaps % 33 == 0) {
       widget.state.triggerHaptic(medium: true);
+      widget.state.triggerTickSound();
     } else {
       widget.state.triggerHaptic();
+      widget.state.triggerTickSound();
     }
   }
 

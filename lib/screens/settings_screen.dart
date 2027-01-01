@@ -19,19 +19,181 @@ import '../widgets/tab_header_bar.dart';
 import 'pin_lock_screen.dart';
 import 'trash_screen.dart';
 
-class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.state});
+enum SettingsSection {
+  appearance,
+  todayCounter,
+  weatherPrayer,
+  notifications,
+  security,
+  dataBackup,
+  do7aSync,
+}
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({
+    super.key,
+    required this.state,
+    this.section,
+  });
 
   final AppState state;
+  final SettingsSection? section;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  String _searchQuery = '';
+
+  AppState get state => widget.state;
+
+  String _sectionTitle(AppStrings s, SettingsSection section) => switch (section) {
+        SettingsSection.appearance => s.isAr ? 'المظهر والخلفية' : s.appearance,
+        SettingsSection.todayCounter =>
+          s.isAr ? 'شاشة اليوم والعداد' : s.customizeToday,
+        SettingsSection.weatherPrayer => s.isAr
+            ? 'المدينة والطقس ومواقيت الصلاة'
+            : 'Weather & Prayer Times',
+        SettingsSection.notifications =>
+          s.isAr ? 'الإشعارات والهدوء' : s.notifications,
+        SettingsSection.security => s.isAr ? 'الخصوصية والأمان' : s.security,
+        SettingsSection.dataBackup =>
+          s.isAr ? 'البيانات والنسخ السحابي' : s.dataBackup,
+        SettingsSection.do7aSync => s.do7aSectionTitle,
+      };
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final section = widget.section;
+
+    if (section != null) {
+      return ListenableBuilder(
+        listenable: state,
+        builder: (context, _) {
+          return Scaffold(
+            appBar: AppBar(
+              title: Text(_sectionTitle(s, section)),
+              centerTitle: true,
+              leading: IconButton(
+                icon: const Icon(Icons.chevron_left_rounded, size: 28),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+            body: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 48),
+              children: _buildSectionWidgets(context, section),
+            ),
+          );
+        },
+      );
+    }
+
+    return _buildHub(context);
+  }
+
+  Widget _buildHub(BuildContext context) {
     final palette = context.palette;
     final s = AppStrings.of(context);
+    final q = _searchQuery.trim().toLowerCase();
 
-    final lastBackupText = state.lastAutoBackupIso != null
-        ? s.lastBackupLabel(state.lastAutoBackupIso!.split('T').first)
-        : s.autoBackupNever;
+    final lastBackupLabel = state.driveBackupLastIso != null
+        ? (s.isAr
+            ? 'آخر نسخ سحابي: ${state.driveBackupLastIso!.split('T').first}'
+            : 'Last Drive backup: ${state.driveBackupLastIso!.split('T').first}')
+        : (state.lastAutoBackupIso != null
+            ? s.lastBackupLabel(state.lastAutoBackupIso!.split('T').first)
+            : s.autoBackupNever);
+
+    final bgSummary = state.liveWeatherBgEnabled
+        ? (s.isAr ? 'طقس تفاعلي' : 'Live weather')
+        : state.starryNightEnabled
+            ? (s.isAr ? 'سماء النجوم' : 'Starry night')
+            : (s.isAr ? 'سادة' : 'Solid');
+
+    final categories = <_SettingsCategory>[
+      _SettingsCategory(
+        section: SettingsSection.appearance,
+        icon: Icons.palette_outlined,
+        color: palette.primaryAccent,
+        title: _sectionTitle(s, SettingsSection.appearance),
+        subtitle: '${s.themeName(state.themeMode)} · $bgSummary',
+        keywords:
+            'theme appearance color accent starry night weather background sky quote compact font tabs المظهر الثيم اللون الخط النجوم الطقس الخلفية مضغوط التابات',
+      ),
+      _SettingsCategory(
+        section: SettingsSection.todayCounter,
+        icon: Icons.tune_rounded,
+        color: palette.tealAccent,
+        title: _sectionTitle(s, SettingsSection.todayCounter),
+        subtitle: s.isAr
+            ? 'الاهتزاز (${_hapticLabel(state.hapticStrength, true)}) · صوت (${_tickLabel(state.tickSoundStyle, true)})'
+            : 'Haptics (${_hapticLabel(state.hapticStrength, false)}) · Tick (${_tickLabel(state.tickSoundStyle, false)})',
+        keywords:
+            'today counter week reset vacation haptics vibration strength sound tick bead tasbih celebration volume screen awake freeze اليوم العداد الأسبوع إجازة اهتزاز شدة صوت تكه سبحة احتفال أزرار شاشة تجميد',
+      ),
+      _SettingsCategory(
+        section: SettingsSection.weatherPrayer,
+        icon: Icons.wb_sunny_outlined,
+        color: palette.warning,
+        title: _sectionTitle(s, SettingsSection.weatherPrayer),
+        subtitle:
+            '${state.currentCity.name(state.isAr)}${state.cachedWeather != null ? ' · ${state.cachedWeather!.temperatureC.round()}°C' : ''}',
+        keywords:
+            'city egypt weather temperature prayer times fajr maghrib المدينة مصر المحافظة الطقس الحرارة مواقيت الصلاة فجر ظهر عصر مغرب عشاء',
+      ),
+      _SettingsCategory(
+        section: SettingsSection.notifications,
+        icon: Icons.notifications_active_outlined,
+        color: const Color(0xFF38A5FF),
+        title: _sectionTitle(s, SettingsSection.notifications),
+        subtitle: s.isAr
+            ? '${state.morningSummaryEnabled || state.eveningSummaryEnabled ? 'مفعّلة' : 'مقفولة'} · ${state.quietHoursEnabled ? 'ساعات هدوء مفعّلة' : 'بدون ساعات هدوء'}'
+            : '${state.morningSummaryEnabled || state.eveningSummaryEnabled ? 'Active' : 'Off'} · ${state.quietHoursEnabled ? 'Quiet hours on' : 'No quiet hours'}',
+        keywords:
+            'notifications morning evening summary quiet hours reminders الإشعارات التنبيهات ملخص صباح مساء ساعات الهدوء',
+      ),
+      _SettingsCategory(
+        section: SettingsSection.security,
+        icon: Icons.lock_outline_rounded,
+        color: const Color(0xFFF28AB2),
+        title: _sectionTitle(s, SettingsSection.security),
+        subtitle: state.hasPinLock
+            ? (s.isAr ? 'القفل مفعّل' : 'PIN enabled')
+            : (s.isAr ? 'غير مفعّل' : 'Disabled'),
+        keywords:
+            'security lock pin biometrics fingerprint auto lock الخصوصية الأمان القفل بصمة رقم سري',
+      ),
+      _SettingsCategory(
+        section: SettingsSection.dataBackup,
+        icon: Icons.cloud_upload_outlined,
+        color: const Color(0xFF00C9A7),
+        title: _sectionTitle(s, SettingsSection.dataBackup),
+        subtitle: lastBackupLabel,
+        keywords:
+            'data backup google drive restore cloud json csv export import trash البيانات النسخ الاحتياطي جوجل درايف استرجاع سحابي تصدير استيراد محذوفات',
+      ),
+      _SettingsCategory(
+        section: SettingsSection.do7aSync,
+        icon: Icons.sync_rounded,
+        color: const Color(0xFF9C7AFF),
+        title: _sectionTitle(s, SettingsSection.do7aSync),
+        subtitle: state.do7aLastSyncIso != null
+            ? s.do7aLastSyncAt(state.do7aLastSyncIso!)
+            : s.do7aLastSyncNever,
+        keywords:
+            'do7a hub sync summary json saf folder الربط دوحة مزامنة ملخص مجلد',
+      ),
+    ];
+
+    final filtered = q.isEmpty
+        ? categories
+        : categories.where((c) {
+            return c.title.toLowerCase().contains(q) ||
+                c.subtitle.toLowerCase().contains(q) ||
+                c.keywords.toLowerCase().contains(q);
+          }).toList();
 
     return SafeArea(
       bottom: false,
@@ -40,9 +202,243 @@ class SettingsScreen extends StatelessWidget {
           TabHeaderBar(title: s.settings),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 110),
               children: [
+                // Search bar inside Settings Hub
+                TextField(
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                  style: TextStyle(color: palette.textPrimary, fontSize: 14),
+                  decoration: InputDecoration(
+                    hintText: s.isAr ? 'ابحث في الإعدادات...' : 'Search settings...',
+                    hintStyle: TextStyle(color: palette.textMuted, fontSize: 13.5),
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      color: palette.textMuted,
+                      size: 20,
+                    ),
+                    filled: true,
+                    fillColor: palette.cardBg,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
 
+                // Quick Backup Status Card
+                if (q.isEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          palette.tealAccent.withValues(alpha: 0.16),
+                          palette.cardBg,
+                        ],
+                      ),
+                      border: Border.all(
+                        color: palette.tealAccent.withValues(alpha: 0.28),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.cloud_done_outlined,
+                          color: palette.tealAccent,
+                          size: 24,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.isAr ? 'حالة النسخ الاحتياطي' : 'Backup Status',
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                lastBackupLabel,
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        FilledButton.tonal(
+                          onPressed: () async {
+                            await state.performAutoBackup();
+                            if (state.driveBackupToken.isNotEmpty) {
+                              await state.backupAllToDriveNow();
+                            }
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context)
+                                ..clearSnackBars()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    duration: const Duration(seconds: 3),
+                                    persist: false,
+                                    content: Text(s.autoBackupDone),
+                                  ),
+                                );
+                            }
+                          },
+                          child: Text(s.isAr ? 'حفظ الآن' : 'Backup'),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                // Categorized Hub Cards
+                Material(
+                  color: palette.cardBg,
+                  borderRadius: BorderRadius.circular(18),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < filtered.length; i++) ...[
+                        if (i > 0)
+                          const Divider(height: 1, indent: 64, endIndent: 16),
+                        ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 4,
+                          ),
+                          leading: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: filtered[i].color.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                            child: Icon(
+                              filtered[i].icon,
+                              color: filtered[i].color,
+                              size: 20,
+                            ),
+                          ),
+                          title: Text(
+                            filtered[i].title,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          subtitle: Text(
+                            filtered[i].subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            color: palette.textMuted,
+                          ),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => SettingsScreen(
+                                state: state,
+                                section: filtered[i].section,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+                // Quick Language Switcher at bottom
+                _SectionLabel(s.language),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: palette.cardBg,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _LangOption(
+                          label: s.arabic,
+                          selected: state.isAr,
+                          onTap: () => state.setLocale(const Locale('ar')),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _LangOption(
+                          label: s.english,
+                          selected: !state.isAr,
+                          onTap: () => state.setLocale(const Locale('en')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Center(
+                  child: Text(
+                    'Habit360 Personal · v3.2.0',
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(
+                      color: palette.textMuted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _hapticLabel(HapticStrength st, bool isAr) => switch (st) {
+        HapticStrength.light => isAr ? 'خفيف' : 'Light',
+        HapticStrength.medium => isAr ? 'متوسط' : 'Medium',
+        HapticStrength.heavy => isAr ? 'قوي' : 'Heavy',
+      };
+
+  String _tickLabel(TickSoundStyle st, bool isAr) => switch (st) {
+        TickSoundStyle.off => isAr ? 'بدون' : 'Off',
+        TickSoundStyle.softBead => isAr ? 'سبحة ناعمة' : 'Soft bead',
+        TickSoundStyle.system => isAr ? 'النظام' : 'System',
+      };
+
+  List<Widget> _buildSectionWidgets(
+    BuildContext context,
+    SettingsSection section,
+  ) {
+    final palette = context.palette;
+    final s = AppStrings.of(context);
+    final lastBackupText = state.lastAutoBackupIso != null
+        ? s.lastBackupLabel(state.lastAutoBackupIso!.split('T').first)
+        : s.autoBackupNever;
+
+    return [
+      if (section == SettingsSection.appearance) ...[
           // --- Appearance, 5 Themes, Custom Accent & Starry Night ---
           _SectionLabel(s.appearance),
           Material(
@@ -340,6 +736,8 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
 
+      ],
+      if (section == SettingsSection.todayCounter) ...[
           // --- Today Screen Customization, Day Reset Hour, Vacation Mode & First Day of Week ---
           _SectionLabel(s.customizeToday),
           Material(
@@ -507,6 +905,20 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (state.hapticsEnabled)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Wrap(
+                        spacing: 6,
+                        children: HapticStrength.values.map((st) {
+                          return ChoiceChip(
+                            label: Text(_hapticLabel(st, state.isAr)),
+                            selected: state.hapticStrength == st,
+                            onSelected: (_) => state.setHapticStrength(st),
+                          );
+                        }).toList(),
+                      ),
+                    ),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     secondary: Icon(
@@ -528,6 +940,20 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (state.soundEnabled)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Wrap(
+                        spacing: 6,
+                        children: TickSoundStyle.values.map((st) {
+                          return ChoiceChip(
+                            label: Text(_tickLabel(st, state.isAr)),
+                            selected: state.tickSoundStyle == st,
+                            onSelected: (_) => state.setTickSoundStyle(st),
+                          );
+                        }).toList(),
+                      ),
+                    ),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     secondary: Icon(
@@ -702,36 +1128,8 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
 
-          // --- Language (Arabic RTL / English LTR) ---
-          _SectionLabel(s.language),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: palette.cardBg,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _LangOption(
-                    label: s.arabic,
-                    selected: state.isAr,
-                    onTap: () => state.setLocale(const Locale('ar')),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _LangOption(
-                    label: s.english,
-                    selected: !state.isAr,
-                    onTap: () => state.setLocale(const Locale('en')),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-
+      ],
+      if (section == SettingsSection.security) ...[
           // --- Security & PIN Lock + Biometrics + Auto-Lock ---
           _SectionLabel(s.security),
           Material(
@@ -889,6 +1287,8 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
 
+      ],
+      if (section == SettingsSection.notifications) ...[
           // --- Daily Summary Notifications (Customizable times) ---
           _SectionLabel(s.notifications),
           Material(
@@ -1047,6 +1447,8 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
 
+      ],
+      if (section == SettingsSection.dataBackup) ...[
           // --- Offline Data, Trash, Auto Backup, CSV & Encrypted JSON Backup ---
           _SectionLabel(s.dataBackup),
           Material(
@@ -1232,6 +1634,148 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
 
+          const SizedBox(height: 18),
+          // --- Google Drive Full Cloud Backup (appDataFolder) ---
+          _SectionLabel(
+            s.isAr ? 'النسخ السحابي الكامل (Google Drive)' : 'Google Drive Cloud Backup',
+          ),
+          Material(
+            color: palette.cardBg,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                SwitchListTile.adaptive(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                  value: state.driveBackupEnabled,
+                  activeThumbColor: palette.tealAccent,
+                  onChanged: state.setDriveBackupEnabled,
+                  secondary: Icon(
+                    Icons.cloud_sync_outlined,
+                    color: palette.tealAccent,
+                  ),
+                  title: Text(
+                    s.isAr
+                        ? 'نسخ تلقائي إلى Google Drive'
+                        : 'Auto-backup to Google Drive',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    state.driveBackupLastStatus.isNotEmpty
+                        ? state.driveBackupLastStatus
+                        : (s.isAr
+                            ? 'يحفظ كل البيانات في مجلد التطبيق المخفي (appDataFolder) مع توفير الباقة'
+                            : 'Saves full backup inside hidden appDataFolder with hash dedup'),
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                ListTile(
+                  leading: Icon(
+                    Icons.key_rounded,
+                    color: state.driveBackupToken.isNotEmpty
+                        ? palette.tealAccent
+                        : palette.textMuted,
+                  ),
+                  title: Text(
+                    s.isAr ? 'ربط رمز حساب Google Drive' : 'Google Drive Token',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    state.driveBackupToken.isNotEmpty
+                        ? '••••••••${state.driveBackupToken.length >= 4 ? state.driveBackupToken.substring(state.driveBackupToken.length - 4) : ""}'
+                        : (s.isAr
+                            ? 'مطلوب للرفع والاسترجاع المباشر على Drive (أو استخدم المجلد المحلي عبر SAF)'
+                            : 'Required for direct Drive cloud upload/restore'),
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                  onTap: () => _showFullDriveTokenDialog(context),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () async {
+                            final ok = await state.backupAllToDriveNow(force: true);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context)
+                                ..clearSnackBars()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    duration: const Duration(seconds: 3),
+                                    persist: false,
+                                    content: Text(
+                                      state.driveBackupLastStatus.isNotEmpty
+                                          ? state.driveBackupLastStatus
+                                          : (ok ? s.autoBackupDone : s.importFailed),
+                                    ),
+                                  ),
+                                );
+                            }
+                          },
+                          icon: const Icon(Icons.cloud_upload_rounded, size: 18),
+                          label: Text(
+                            s.isAr ? 'نسخ الآن' : 'Backup Now',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final ok = await state.restoreAllFromDrive();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context)
+                                ..clearSnackBars()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    duration: const Duration(seconds: 3),
+                                    persist: false,
+                                    content: Text(
+                                      ok
+                                          ? s.importSuccess
+                                          : (s.isAr
+                                              ? 'لم يتم العثور على نسخة على Drive أو الرمز غير صالح'
+                                              : 'No backup found on Drive or invalid token'),
+                                    ),
+                                  ),
+                                );
+                            }
+                          },
+                          icon: const Icon(Icons.cloud_download_rounded, size: 18),
+                          label: Text(
+                            s.isAr ? 'استرجاع الكل' : 'Restore All',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      if (section == SettingsSection.weatherPrayer) ...[
           // --- Weather & Prayer Times (Egypt) ---
           _SectionLabel(s.cityLabel),
           Builder(builder: (context) {
@@ -1366,6 +1910,8 @@ class SettingsScreen extends StatelessWidget {
           }),
           const SizedBox(height: 18),
 
+      ],
+      if (section == SettingsSection.do7aSync) ...[
           // --- Do7a Hub One-Way Summary Push ---
           _SectionLabel(s.do7aSectionTitle),
           Material(
@@ -1595,12 +2141,8 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
-        ],
-      ),
-          ),
-        ],
-      ),
-    );
+      ],
+    ];
   }
 
   Future<void> _showDriveTokenDialog(BuildContext context) async {
@@ -1648,6 +2190,57 @@ class SettingsScreen extends StatelessWidget {
     );
     if (saved == true) {
       await state.setDo7aDriveToken(controller.text);
+    }
+    controller.dispose();
+  }
+
+  Future<void> _showFullDriveTokenDialog(BuildContext context) async {
+    final palette = context.palette;
+    final s = AppStrings.of(context);
+    final controller = TextEditingController(text: state.driveBackupToken);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: palette.cardBg,
+        title: Text(
+          s.isAr ? 'رمز حساب Google Drive' : 'Google Drive Access Token',
+          style: TextStyle(color: palette.textPrimary, fontSize: 16),
+        ),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontFamily: 'monospace',
+            fontSize: 12,
+          ),
+          decoration: InputDecoration(
+            hintText: s.isAr
+                ? 'ألصق OAuth token بصلاحية drive.appdata'
+                : 'Paste OAuth token with drive.appdata scope',
+            hintStyle: TextStyle(color: palette.textMuted),
+            filled: true,
+            fillColor: palette.scaffoldBg,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.save),
+          ),
+        ],
+      ),
+    );
+    if (saved == true) {
+      await state.setDriveBackupToken(controller.text);
     }
     controller.dispose();
   }
@@ -2115,4 +2708,22 @@ class _LangOption extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SettingsCategory {
+  const _SettingsCategory({
+    required this.section,
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.keywords,
+  });
+
+  final SettingsSection section;
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final String keywords;
 }
