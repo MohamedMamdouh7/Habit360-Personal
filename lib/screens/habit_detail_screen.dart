@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/habit_icons.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/app_strings_v2.dart';
+import '../l10n/app_strings_v3.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -390,6 +391,29 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
                             ],
                           ),
                         ],
+                        if (habit.prayerReminder != null) ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.mosque_outlined,
+                                size: 15,
+                                color: palette.tealAccent,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  habit.prayerReminder!.label(widget.state.isAr),
+                                  style: TextStyle(
+                                    color: palette.tealAccent,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         if (habit.hasReminder) ...[
                           const SizedBox(height: 4),
                           Row(
@@ -444,7 +468,8 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
 
               if (habit.goalKind == HabitGoalKind.build &&
                   (habit.dailyTargetCount > 1 ||
-                      habit.dhikrText.trim().isNotEmpty)) ...[
+                      habit.dhikrText.trim().isNotEmpty ||
+                      habit.hasDhikrSequence)) ...[
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -468,7 +493,101 @@ class _HabitDetailScreenState extends State<HabitDetailScreen> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
+                      ],
+                      if (habit.hasDhikrSequence) ...[
+                        ...habit.dhikrSteps.map(
+                          (st) => Padding(
+                            padding: const EdgeInsets.only(bottom: 5),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.circle,
+                                  size: 7,
+                                  color: habit.color,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    st.text,
+                                    style: TextStyle(
+                                      color: palette.textPrimary,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '×${st.target}',
+                                  textDirection: TextDirection.ltr,
+                                  style: TextStyle(
+                                    color: habit.color,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      if (habit.dailyTargetCount > 1 ||
+                          habit.hasDhikrSequence) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          decoration: BoxDecoration(
+                            color: habit.color.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              Column(
+                                children: [
+                                  Text(
+                                    '${widget.state.habitRepsInMonth(habit, _visibleMonth)}',
+                                    style: TextStyle(
+                                      color: habit.color,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    s.thisMonthShort,
+                                    style: TextStyle(
+                                      color: palette.textSecondary,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Column(
+                                children: [
+                                  Text(
+                                    '${widget.state.habitTotalRepsAllTime(habit)}',
+                                    style: TextStyle(
+                                      color: habit.color,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    s.allTimeShort,
+                                    style: TextStyle(
+                                      color: palette.textSecondary,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                       FilledButton.icon(
                         style: FilledButton.styleFrom(

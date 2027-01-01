@@ -14,6 +14,7 @@ class HabitPreset {
     this.targetUnit = '',
     this.category = '',
     this.dhikrText = '',
+    this.dhikrSteps = const [],
     this.timeOfDay = TimeOfDayGroup.anytime,
   });
 
@@ -28,6 +29,7 @@ class HabitPreset {
   final String targetUnit;
   final String category;
   final String dhikrText;
+  final List<DhikrStep> dhikrSteps;
   final TimeOfDayGroup timeOfDay;
 
   String title(bool isAr) => isAr ? titleAr : titleEn;
@@ -212,7 +214,17 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'أذكار الصباح',
         iconKey: 'sun',
         colorValue: 0xFFF6C36B,
+        dailyTargetCount: 117,
+        targetUnit: 'times',
         category: 'spiritual',
+        dhikrSteps: [
+          DhikrStep(text: 'آية الكرسي', target: 1),
+          DhikrStep(text: 'سورة الإخلاص', target: 3),
+          DhikrStep(text: 'سورة الفلق', target: 3),
+          DhikrStep(text: 'سورة الناس', target: 3),
+          DhikrStep(text: 'حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم', target: 7),
+          DhikrStep(text: 'أستغفر الله العظيم وأتوب إليه', target: 100),
+        ],
         timeOfDay: TimeOfDayGroup.morning,
       ),
       HabitPreset(
@@ -220,8 +232,33 @@ const List<HabitPresetCategory> habitPresetCategories = [
         titleAr: 'أذكار المساء',
         iconKey: 'moon',
         colorValue: 0xFF9C7AFF,
+        dailyTargetCount: 111,
+        targetUnit: 'times',
         category: 'spiritual',
+        dhikrSteps: [
+          DhikrStep(text: 'آية الكرسي', target: 1),
+          DhikrStep(text: 'سورة الإخلاص', target: 3),
+          DhikrStep(text: 'سورة الفلق', target: 3),
+          DhikrStep(text: 'سورة الناس', target: 3),
+          DhikrStep(text: 'أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له', target: 1),
+          DhikrStep(text: 'سبحان الله وبحمده', target: 100),
+        ],
         timeOfDay: TimeOfDayGroup.evening,
+      ),
+      HabitPreset(
+        titleEn: 'Tasbih after prayer (33-33-34)',
+        titleAr: 'تسبيح بعد الصلاة (٣٣-٣٣-٣٤)',
+        iconKey: 'star',
+        colorValue: 0xFF00C9A7,
+        dailyTargetCount: 100,
+        targetUnit: 'times',
+        category: 'spiritual',
+        dhikrSteps: [
+          DhikrStep(text: 'سبحان الله', target: 33),
+          DhikrStep(text: 'الحمد لله', target: 33),
+          DhikrStep(text: 'الله أكبر', target: 34),
+        ],
+        timeOfDay: TimeOfDayGroup.anytime,
       ),
       HabitPreset(
         titleEn: 'Read daily Quran Wird',

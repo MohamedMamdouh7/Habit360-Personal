@@ -1,17 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/habit_icons.dart';
+import '../data/report_exporter.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/app_strings_v2.dart';
+import '../l10n/app_strings_v3.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/completion_bar_chart.dart';
 import '../widgets/share_stats_card.dart';
 import '../widgets/streak_calendar.dart';
+import '../widgets/tab_header_bar.dart';
 import 'habit_detail_screen.dart';
 
 /// Habit360-inspired Statistics Screen:
 /// - Overall KPI strip (Completion %, Avg Habit Score, Perfect days, Check-ins)
+/// - Monthly Recap card + Shareable image + CSV/PDF report export
+/// - Total Reps & Adhkar summary (month + all-time)
 /// - Shareable Achievement Card button
 /// - Week-over-week & Month-over-month comparisons
 /// - Best & Weakest weekday insights
@@ -67,35 +72,30 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     final totalMinsSaved = widget.state.totalMinutesSavedAllHabits;
     final triggerCounts = widget.state.slipTriggerCounts();
     final bestOverall = widget.state.bestOverallStreak;
+    final monthReps = widget.state.totalRepsInMonth(_visibleMonth);
+    final allTimeReps = widget.state.totalRepsAllTime;
+    final monthFocusMins = widget.state.focusMinutesInMonth(_visibleMonth);
+    final bestHabit = widget.state.bestHabitInMonth(_visibleMonth);
+    final countedHabits = active
+        .where((h) => h.goalKind == HabitGoalKind.build && h.dailyTargetCount > 1)
+        .toList();
 
     return SafeArea(
       bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
+      child: Column(
         children: [
-          Row(
-            children: [
-              const SizedBox(width: 40),
-              Expanded(
-                child: Center(
-                  child: Text(
-                    s.statistics,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: s.shareCardBtn,
-                icon: Icon(Icons.share_rounded, color: palette.tealAccent),
-                onPressed: () => showShareStatsSheet(context, widget.state),
-              ),
-            ],
+          TabHeaderBar(
+            title: s.statistics,
+            trailing: IconButton(
+              tooltip: s.shareCardBtn,
+              icon: Icon(Icons.share_rounded, color: palette.tealAccent),
+              onPressed: () => showShareStatsSheet(context, widget.state),
+            ),
           ),
-          const SizedBox(height: 12),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
+              children: [
 
           // Summary KPI row
           Row(
@@ -134,6 +134,272 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
             ],
           ),
           const SizedBox(height: 14),
+
+          // Monthly Recap Card
+          Builder(builder: (context) {
+            final monthName =
+                '${s.monthShort(_visibleMonth.month)} ${_visibleMonth.year}';
+            return Container(
+              padding: const EdgeInsets.all(16),
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    palette.primaryAccent.withValues(alpha: 0.22),
+                    palette.cardBg,
+                    palette.tealAccent.withValues(alpha: 0.14),
+                  ],
+                ),
+                border: Border.all(
+                  color: palette.tealAccent.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.auto_graph_rounded,
+                        color: palette.tealAccent,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${s.monthlyRecapTitle} · $monthName',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '$thisMonthPct%',
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(
+                          color: palette.tealAccent,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      _RecapChip(
+                        icon: Icons.local_fire_department_rounded,
+                        color: palette.warning,
+                        label: '${s.bestStreak}: ${s.streakDays(bestOverall)}',
+                      ),
+                      _RecapChip(
+                        icon: Icons.timer_outlined,
+                        color: const Color(0xFF38A5FF),
+                        label:
+                            '${s.focusTitle}: ${s.minutesShort(monthFocusMins)}',
+                      ),
+                      _RecapChip(
+                        icon: Icons.repeat_rounded,
+                        color: palette.tealAccent,
+                        label: '${s.thisMonthShort}: $monthReps',
+                      ),
+                      if (bestHabit != null)
+                        _RecapChip(
+                          icon: Icons.emoji_events_rounded,
+                          color: palette.primaryAccent,
+                          label: '${s.bestHabitLabel}: ${bestHabit.title}',
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.tonalIcon(
+                      onPressed: () =>
+                          showShareStatsSheet(context, widget.state),
+                      icon: const Icon(Icons.share_rounded, size: 18),
+                      label: Text(s.shareRecapBtn),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+
+          // Total Reps & Adhkar Card
+          if (countedHabits.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.all(16),
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(
+                color: palette.cardBg,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.fingerprint_rounded,
+                        color: palette.tealAccent,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.totalRepsTitle,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _KpiTile(
+                          value: '$monthReps',
+                          label: s.thisMonthShort,
+                          accent: palette.tealAccent,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _KpiTile(
+                          value: '$allTimeReps',
+                          label: s.allTimeShort,
+                          accent: palette.primaryAccent,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  ...countedHabits.map((h) {
+                    final mCount =
+                        widget.state.habitRepsInMonth(h, _visibleMonth);
+                    final allCount = widget.state.habitTotalRepsAllTime(h);
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            iconDataForKey(h.iconKey),
+                            size: 16,
+                            color: h.color,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              h.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '$mCount / $allCount',
+                            textDirection: TextDirection.ltr,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+
+          // Export Reports Card (CSV & Arabic RTL PDF)
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: palette.cardBg,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.exportReportsTitle,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          await ReportExporter.shareCsv(
+                            widget.state,
+                            _visibleMonth,
+                          );
+                        },
+                        icon: const Icon(Icons.table_chart_outlined, size: 18),
+                        label: Text(
+                          s.exportCsvBtn,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          final ok = await ReportExporter.sharePdf(
+                            widget.state,
+                            _visibleMonth,
+                          );
+                          if (!ok && context.mounted) {
+                            ScaffoldMessenger.of(context)
+                              ..clearSnackBars()
+                              ..showSnackBar(
+                                SnackBar(
+                                  duration: const Duration(seconds: 3),
+                                  persist: false,
+                                  content: Text(s.exportPdfFailed),
+                                ),
+                              );
+                          }
+                        },
+                        icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                        label: Text(
+                          s.exportPdfBtn,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
 
           // Weekday insights card
           if (bestDay != null) ...[
@@ -361,15 +627,19 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
               children: [
                 Row(
                   children: [
-                    Text(
-                      s.weeklyComparison,
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
+                    Expanded(
+                      child: Text(
+                        s.weeklyComparison,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -397,6 +667,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                           const SizedBox(width: 4),
                           Text(
                             '${weekDelta >= 0 ? '+' : ''}$weekDelta%',
+                            textDirection: TextDirection.ltr,
                             style: TextStyle(
                               color: weekDelta >= 0
                                   ? palette.tealAccent
@@ -734,6 +1005,9 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
           ],
         ],
       ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -827,15 +1101,19 @@ class _ConsistencyHeatmap extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                s.yearHeatmap,
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
+              Expanded(
+                child: Text(
+                  s.yearHeatmap,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               SegmentedButton<bool>(
                 showSelectedIcon: false,
                 style: ButtonStyle(
@@ -945,6 +1223,49 @@ class _KpiTile extends StatelessWidget {
               color: palette.textSecondary,
               fontSize: 11.5,
               fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecapChip extends StatelessWidget {
+  const _RecapChip({
+    required this.icon,
+    required this.color,
+    required this.label,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

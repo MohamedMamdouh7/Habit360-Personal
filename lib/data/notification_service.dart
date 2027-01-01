@@ -176,6 +176,7 @@ class NotificationService {
     required bool isAr,
     DateTime? nextIntervalDue,
     bool completedToday = false,
+    int? remainingCount,
     DateTime? snoozeUntilDate,
   }) async {
     if (kIsWeb || !_initialized) return;
@@ -214,9 +215,19 @@ class NotificationService {
         ),
       );
 
-      final body = isAr
-          ? 'حان وقت الالتزام بعادتك اليوم وحافظ على سلسلتك!'
-          : 'Time for your habit! Keep your streak alive.';
+      final hasPartial = remainingCount != null &&
+          remainingCount > 0 &&
+          habit.isQuantified &&
+          remainingCount < habit.dailyTargetCount;
+      final unitSuffix =
+          habit.targetUnit.trim().isEmpty ? '' : ' ${habit.targetUnit.trim()}';
+      final body = hasPartial
+          ? (isAr
+              ? 'فاضلك $remainingCount$unitSuffix من ${habit.title} عشان تكمّل هدفك اليوم!'
+              : '$remainingCount$unitSuffix left for ${habit.title} today!')
+          : (isAr
+              ? 'حان وقت الالتزام بعادتك اليوم وحافظ على سلسلتك!'
+              : 'Time for your habit! Keep your streak alive.');
 
       var slot = 0;
       for (final (hour, minute) in reminders.take(4)) {
@@ -322,6 +333,13 @@ class NotificationService {
         final nudgeHour = (endHour - 2 + 24) % 24;
         final nudgeTime = _nextInstanceOfTime(nudgeHour, 0);
         if (!_isInQuietHours(nudgeTime.hour)) {
+          final nudgeBody = hasPartial
+              ? (isAr
+                  ? 'فاضلك $remainingCount$unitSuffix من ${habit.title} — باقي ساعتين قبل نهاية اليوم!'
+                  : '$remainingCount$unitSuffix left for ${habit.title} — 2 hours remaining today!')
+              : (isAr
+                  ? 'باقي ساعتين قبل نهاية اليوم — لسه تقدر تنجزها!'
+                  : '2 hours left today — you still have time!');
           await _plugin.zonedSchedule(
             id: baseId + 18,
             scheduledDate: nudgeTime,
@@ -330,9 +348,7 @@ class NotificationService {
             title: isAr
                 ? 'تذكير لطيف: ${habit.title}'
                 : 'Smart nudge: ${habit.title}',
-            body: isAr
-                ? 'باقي ساعتين قبل نهاية اليوم — لسه تقدر تنجزها!'
-                : '2 hours left today — you still have time!',
+            body: nudgeBody,
             payload: habit.id,
           );
         }

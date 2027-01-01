@@ -6,12 +6,16 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../data/do7a_sync_service.dart';
+import '../data/egypt_cities.dart';
 import '../data/habit_icons.dart';
+import '../data/prayer_times.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/app_strings_v2.dart';
+import '../l10n/app_strings_v3.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/tab_header_bar.dart';
 import 'pin_lock_screen.dart';
 import 'trash_screen.dart';
 
@@ -31,20 +35,13 @@ class SettingsScreen extends StatelessWidget {
 
     return SafeArea(
       bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
+      child: Column(
         children: [
-          Center(
-            child: Text(
-              s.settings,
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 21,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
+          TabHeaderBar(title: s.settings),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
+              children: [
 
           // --- Appearance, 5 Themes, Custom Accent & Starry Night ---
           _SectionLabel(s.appearance),
@@ -525,6 +522,62 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     subtitle: Text(
                       s.celebrationDesc,
+                      style: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: Icon(
+                      Icons.volume_down_rounded,
+                      color: state.volumeButtonCounting
+                          ? palette.tealAccent
+                          : palette.textMuted,
+                    ),
+                    value: state.volumeButtonCounting,
+                    activeThumbColor: palette.tealAccent,
+                    onChanged: state.setVolumeButtonCounting,
+                    title: Text(
+                      s.volumeCountingLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      state.volumeButtonCounting
+                          ? s.volumeCountingOn
+                          : s.volumeCountingOff,
+                      style: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: Icon(
+                      Icons.brightness_high_rounded,
+                      color: state.keepScreenOn
+                          ? palette.tealAccent
+                          : palette.textMuted,
+                    ),
+                    value: state.keepScreenOn,
+                    activeThumbColor: palette.tealAccent,
+                    onChanged: state.setKeepScreenOn,
+                    title: Text(
+                      s.keepScreenOnLabel,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      state.keepScreenOn
+                          ? s.keepScreenOnEnabled
+                          : s.keepScreenOnDisabled,
                       style: TextStyle(
                         color: palette.textMuted,
                         fontSize: 12,
@@ -1153,6 +1206,140 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
 
+          // --- Weather & Prayer Times (Egypt) ---
+          _SectionLabel(s.cityLabel),
+          Builder(builder: (context) {
+            final city = state.currentCity;
+            final weather = state.cachedWeather;
+            final schedule = PrayerTimesCalculator.calculate(
+              date: DateTime.now(),
+              city: city,
+            );
+            String fmt((int, int) t) => s.formatTime(t.$1, t.$2);
+            return Material(
+              color: palette.cardBg,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.location_on_outlined,
+                          color: palette.tealAccent,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              value: city.id,
+                              isExpanded: true,
+                              dropdownColor: palette.cardElevated,
+                              items: kEgyptCities
+                                  .map(
+                                    (c) => DropdownMenuItem<String>(
+                                      value: c.id,
+                                      child: Text(
+                                        c.name(state.isAr),
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (id) {
+                                if (id != null) state.setCityId(id);
+                              },
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: s.weatherRefreshTooltip,
+                          onPressed: state.weatherLoading
+                              ? null
+                              : () => state.refreshWeather(force: true),
+                          icon: state.weatherLoading
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.refresh_rounded,
+                                  color: palette.tealAccent,
+                                ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 12),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      value: state.weatherEnabled,
+                      activeThumbColor: palette.tealAccent,
+                      onChanged: state.setWeatherEnabled,
+                      secondary: Icon(
+                        weather?.icon ?? Icons.wb_sunny_outlined,
+                        color: palette.warning,
+                      ),
+                      title: Text(
+                        s.weatherEnabledLabel,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14.5,
+                        ),
+                      ),
+                      subtitle: Text(
+                        weather != null
+                            ? '${weather.temperatureC.round()}°C · ${weather.label(state.isAr)}'
+                            : s.weatherOffline,
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final key in PrayerKey.values)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.scaffoldBg,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '${key.label(state.isAr)} ${fmt(schedule.timeFor(key))}',
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+          const SizedBox(height: 18),
+
           // --- Do7a Hub One-Way Summary Push ---
           _SectionLabel(s.do7aSectionTitle),
           Material(
@@ -1381,6 +1568,9 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
           ),
         ],
       ),

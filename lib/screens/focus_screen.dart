@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import '../data/device_controls.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/app_strings_v2.dart';
+import '../l10n/app_strings_v3.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -12,7 +14,7 @@ enum _FocusPhase { focus, shortBreak, longBreak }
 
 /// Habit360-inspired Pomodoro Focus Timer with glowing circular ring,
 /// session naming, optional linked habit (auto-adds minutes for minute-habits
-/// or auto-completes check-off habits), zen mode, and stats.
+/// or auto-completes check-off habits), zen mode, Keep Screen On, and stats.
 class FocusScreen extends StatefulWidget {
   const FocusScreen({super.key, required this.state});
 
@@ -39,11 +41,13 @@ class _FocusScreenState extends State<FocusScreen> {
   void initState() {
     super.initState();
     _remainingSeconds = _focusMinutes * 60;
+    DeviceControls.setKeepScreenOn(widget.state.keepScreenOn);
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    DeviceControls.setKeepScreenOn(false);
     super.dispose();
   }
 
@@ -208,6 +212,22 @@ class _FocusScreenState extends State<FocusScreen> {
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                   actions: [
+                    IconButton(
+                      tooltip: s.keepScreenOnLabel,
+                      icon: Icon(
+                        widget.state.keepScreenOn
+                            ? Icons.light_mode_rounded
+                            : Icons.bedtime_outlined,
+                        color: widget.state.keepScreenOn
+                            ? palette.warning
+                            : palette.textMuted,
+                      ),
+                      onPressed: () async {
+                        final next = !widget.state.keepScreenOn;
+                        await widget.state.setKeepScreenOn(next);
+                        await DeviceControls.setKeepScreenOn(next);
+                      },
+                    ),
                     IconButton(
                       tooltip: s.zenMode,
                       icon: const Icon(Icons.fullscreen_rounded),

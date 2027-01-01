@@ -3,12 +3,18 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_habit_tracker/data/do7a_sync_service.dart';
+import 'package:my_habit_tracker/data/egypt_cities.dart';
+import 'package:my_habit_tracker/data/prayer_times.dart';
+import 'package:my_habit_tracker/data/quran_data.dart';
+import 'package:my_habit_tracker/data/report_exporter.dart';
 import 'package:my_habit_tracker/main.dart';
 import 'package:my_habit_tracker/models/habit.dart';
 import 'package:my_habit_tracker/screens/counter_screen.dart';
 import 'package:my_habit_tracker/screens/focus_screen.dart';
+import 'package:my_habit_tracker/screens/khatmah_screen.dart';
 import 'package:my_habit_tracker/state/app_state.dart';
 import 'package:my_habit_tracker/theme/app_theme.dart';
+import 'package:my_habit_tracker/widgets/tab_header_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -18,6 +24,11 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
       const MethodChannel('com.personal.habittracker/widget'),
+      (call) async => null,
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('com.personal.habittracker/device'),
       (call) async => null,
     );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -799,5 +810,254 @@ void main() {
 
     expect(state.countForDate('istighfar_kbd', today), 100);
     expect(state.isCompletedOnDate(dhikr, today), isTrue);
+  });
+
+  test(
+      'v3.0: PrayerTimesCalculator (Cairo), DhikrStep/PrayerReminderRule/KhatmahPlan round-trips, and UTF-8 BOM CSV export',
+      () async {
+    final cairo = egyptCityById('cairo');
+    final schedule = PrayerTimesCalculator.calculate(
+      date: DateTime(2026, 12, 31),
+      city: cairo,
+      tzOffsetHours: 2.0,
+    );
+    int toMins((int, int) t) => t.$1 * 60 + t.$2;
+    expect(toMins(schedule.fajr), lessThan(toMins(schedule.dhuhr)));
+    expect(toMins(schedule.dhuhr), lessThan(toMins(schedule.asr)));
+    expect(toMins(schedule.asr), lessThan(toMins(schedule.maghrib)));
+    expect(toMins(schedule.maghrib), lessThan(toMins(schedule.isha)));
+    expect(
+      toMins(schedule.shiftedTime(PrayerKey.fajr, 15)),
+      (toMins(schedule.fajr) + 15) % 1440,
+    );
+    expect(
+      toMins(schedule.shiftedTime(PrayerKey.maghrib, -30)),
+      (toMins(schedule.maghrib) - 30) % 1440,
+    );
+
+    // Quran lookup sanity
+    expect(juzForPage(1), 1);
+    expect(juzForPage(604), 30);
+    expect(surahForPage(1).nameAr, 'الفاتحة');
+
+    // JSON round-trip for dhikrSteps, prayerReminder, and khatmahPlan
+    final state = AppState();
+    await state.load();
+    await state.setCityId('alexandria');
+    await state.setVolumeButtonCounting(true);
+    await state.setKeepScreenOn(false);
+    await state.setDhikrFontSize(26.0);
+    await state.updateKhatmahPlan(
+      state.khatmahPlan.copyWith(enabled: true, currentPage: 120, targetDays: 30),
+    );
+    final seqHabit = Habit(
+      id: 'tasbih_seq',
+      title: 'تسبيح بعد الصلاة',
+      iconKey: 'star',
+      colorValue: 0xFF00C9A7,
+      goalKind: HabitGoalKind.build,
+      scheduleType: HabitScheduleType.daily,
+      weekdays: const [1, 2, 3, 4, 5, 6, 7],
+      targetPerPeriod: 7,
+      dailyTargetCount: 100,
+      targetUnit: 'مرات',
+      dhikrSteps: const [
+        DhikrStep(text: 'سبحان الله', target: 33),
+        DhikrStep(text: 'الحمد لله', target: 33),
+        DhikrStep(text: 'الله أكبر', target: 34),
+      ],
+      prayerReminder: const PrayerReminderRule(
+        prayer: PrayerKey.fajr,
+        offsetMinutes: 15,
+      ),
+      timeOfDay: TimeOfDayGroup.anytime,
+      createdAt: dateOnly(DateTime.now()),
+    );
+    await state.addHabit(seqHabit);
+
+    final backup = state.exportBackupJson();
+    final restored = AppState();
+    expect(await restored.importBackupJson(backup), isTrue);
+    expect(restored.cityId, 'alexandria');
+    expect(restored.volumeButtonCounting, isTrue);
+    expect(restored.keepScreenOn, isFalse);
+    expect(restored.dhikrFontSize, 26.0);
+    expect(restored.khatmahPlan.currentPage, 120);
+    final restoredHabit =
+        restored.habits.firstWhere((h) => h.id == 'tasbih_seq');
+    expect(restoredHabit.dhikrSteps.length, 3);
+    expect(restoredHabit.prayerReminder?.prayer, PrayerKey.fajr);
+    expect(restoredHabit.prayerReminder?.offsetMinutes, 15);
+
+    // ReportExporter CSV starts with UTF-8 BOM and Arabic headers
+    final csv = ReportExporter.buildCsv(restored, DateTime.now());
+    expect(csv.startsWith('\uFEFF'), isTrue);
+    expect(csv.contains('"التاريخ"'), isTrue);
+    expect(csv.contains('تسبيح بعد الصلاة'), isTrue);
+  });
+
+  testWidgets(
+      'CounterScreen advances multi-step dhikr sequence and toggles font size, volume counting, and keep-screen-on',
+      (WidgetTester tester) async {
+    final state = AppState();
+    await state.load();
+    await state.setLocale(const Locale('ar'));
+    final today = state.logicalToday();
+
+    final seq = Habit(
+      id: 'seq_2_2',
+      title: 'تسبيح قصير',
+      iconKey: 'star',
+      colorValue: 0xFF00C9A7,
+      goalKind: HabitGoalKind.build,
+      scheduleType: HabitScheduleType.daily,
+      weekdays: const [1, 2, 3, 4, 5, 6, 7],
+      targetPerPeriod: 7,
+      dailyTargetCount: 4,
+      targetUnit: 'مرات',
+      dhikrSteps: const [
+        DhikrStep(text: 'سبحان الله', target: 2),
+        DhikrStep(text: 'الحمد لله', target: 2),
+      ],
+      timeOfDay: TimeOfDayGroup.anytime,
+      createdAt: today,
+    );
+    await state.addHabit(seq);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppThemeMode.dark),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: CounterScreen(state: state, habit: seq, date: today),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('الذكر 1 من 2'), findsOneWidget);
+    expect(find.text('سبحان الله'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+
+    // Font size A+ / A- and toggles
+    final initialFont = state.dhikrFontSize;
+    await tester.tap(find.byKey(const ValueKey('dhikr_font_inc')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(state.dhikrFontSize, initialFont + 2);
+    await tester.tap(find.byKey(const ValueKey('dhikr_font_dec')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(state.dhikrFontSize, initialFont);
+
+    await tester.tap(find.byKey(const ValueKey('counter_volume_toggle')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(state.volumeButtonCounting, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('counter_awake_toggle')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(state.keepScreenOn, isFalse);
+
+    // Tap twice -> finishes step 1 and auto-advances to step 2
+    await tester.tap(find.byKey(const ValueKey('counter_tap_box')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const ValueKey('counter_tap_box')));
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(find.text('الذكر 2 من 2'), findsOneWidget);
+    expect(find.text('الحمد لله'), findsOneWidget);
+
+    // Tap twice more -> completes entire sequence
+    await tester.tap(find.byKey(const ValueKey('counter_tap_box')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const ValueKey('counter_tap_box')));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('أحسنت! خلصت العادة 🎉'), findsOneWidget);
+  });
+
+  testWidgets('KhatmahScreen logs pages and updates Juz and completion progress',
+      (WidgetTester tester) async {
+    final state = AppState();
+    await state.load();
+    await state.setLocale(const Locale('ar'));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppThemeMode.dark),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: KhatmahScreen(state: state),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('0 / 604'), findsOneWidget);
+    await tester.tap(find.text('+20 (جزء كامل)'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(state.khatmahPlan.currentPage, 20);
+    expect(find.text('20 / 604'), findsOneWidget);
+  });
+
+  testWidgets(
+      'All 4 main tabs align TabHeaderBar title at the same vertical center and Today shows Weather on right and progress on left in Arabic RTL',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final state = AppState();
+    await state.load();
+    await state.setLocale(const Locale('ar'));
+
+    await tester.pumpWidget(HabitTrackerApp(state: state));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    double centerYOf(String title) =>
+        tester.getCenter(find.descendant(
+          of: find.byType(TabHeaderBar),
+          matching: find.text(title),
+        )).dy;
+
+    final todayY = centerYOf('اليوم');
+    final todayCenterX = tester
+        .getCenter(find.descendant(
+          of: find.byType(TabHeaderBar),
+          matching: find.text('اليوم'),
+        ))
+        .dx;
+    final weatherX = tester
+        .getCenter(find.descendant(
+          of: find.byType(TabHeaderBar),
+          matching: find.text('--°'),
+        ))
+        .dx;
+    final ratioX = tester
+        .getCenter(find.descendant(
+          of: find.byType(TabHeaderBar),
+          matching: find.text('0/0'),
+        ))
+        .dx;
+    // In Arabic RTL: right side has larger X than center; left side has smaller X than center
+    expect(weatherX, greaterThan(todayCenterX));
+    expect(ratioX, lessThan(todayCenterX));
+
+    await tester.tap(find.byIcon(Icons.grid_view_outlined));
+    await tester.pump(const Duration(milliseconds: 250));
+    final habitsY = centerYOf('جميع العادات');
+
+    await tester.tap(find.byIcon(Icons.bar_chart_outlined));
+    await tester.pump(const Duration(milliseconds: 250));
+    final statsY = centerYOf('الإحصائيات');
+
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump(const Duration(milliseconds: 250));
+    final settingsY = centerYOf('الإعدادات');
+
+    expect(habitsY, closeTo(todayY, 0.5));
+    expect(statsY, closeTo(todayY, 0.5));
+    expect(settingsY, closeTo(todayY, 0.5));
   });
 }

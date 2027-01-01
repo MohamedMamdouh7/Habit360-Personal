@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/app_strings_v2.dart';
+import '../l10n/app_strings_v3.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -8,9 +9,11 @@ import '../theme/starry_night_bg.dart';
 import '../widgets/confetti_overlay.dart';
 import '../widgets/habit_card.dart';
 import '../widgets/quote_card.dart';
+import '../widgets/tab_header_bar.dart';
 import '../widgets/week_strip.dart';
 import 'focus_screen.dart';
 import 'habit_detail_screen.dart';
+import 'routine_runner_screen.dart';
 import 'todos_screen.dart';
 
 class TodayScreen extends StatefulWidget {
@@ -74,8 +77,12 @@ class _TodayScreenState extends State<TodayScreen> {
 
     final pendingTodosCount = state.pendingTodos.length;
     final topPadding = MediaQuery.paddingOf(context).top;
-    final headerHeight = topPadding + 168;
+    final headerHeight = topPadding + TabHeaderBar.barHeight + 116;
     final onVacation = state.isOnVacationOnDate(selected);
+    final weather = state.cachedWeather;
+    final headerPillBg =
+        (onLightSky ? Colors.white : palette.tealAccent).withValues(alpha: 0.16);
+    final headerPillFg = onLightSky ? Colors.white : palette.tealAccent;
 
     return Stack(
       children: [
@@ -97,77 +104,73 @@ class _TodayScreenState extends State<TodayScreen> {
                       bottom: false,
                       child: Column(
                         children: [
-                          const SizedBox(height: 6),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            child: Row(
-                              children: [
-                                if (!isToday)
-                                  GestureDetector(
-                                    onTap: () => state.selectDate(today),
+                          TabHeaderBar(
+                            title: _headerTitle(s, selected),
+                            titleColor: headerTextColor,
+                            onTapTitle:
+                                !isToday ? () => state.selectDate(today) : null,
+                            leading: state.weatherEnabled
+                                ? GestureDetector(
+                                    onTap: () =>
+                                        state.refreshWeather(force: true),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
+                                        horizontal: 8,
                                         vertical: 5,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: palette.tealAccent
-                                            .withValues(alpha: 0.18),
-                                        borderRadius: BorderRadius.circular(10),
+                                        color: headerPillBg,
+                                        borderRadius: BorderRadius.circular(12),
                                       ),
-                                      child: Text(
-                                        s.today,
-                                        style: TextStyle(
-                                          color: palette.tealAccent,
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            weather?.icon ??
+                                                Icons.cloud_outlined,
+                                            size: 15,
+                                            color: headerPillFg,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            weather != null
+                                                ? '${weather.temperatureC.round()}°'
+                                                : (state.weatherLoading
+                                                    ? '…'
+                                                    : '--°'),
+                                            textDirection: TextDirection.ltr,
+                                            style: TextStyle(
+                                              color: headerPillFg,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   )
-                                else
-                                  const SizedBox(width: 48),
-                                Expanded(
-                                  child: Center(
-                                    child: Text(
-                                      _headerTitle(s, selected),
-                                      style: TextStyle(
-                                        color: headerTextColor,
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.2,
-                                      ),
-                                    ),
-                                  ),
+                                : null,
+                            trailing: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: headerPillBg,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '$completedCount/${allForDay.length}',
+                                textDirection: TextDirection.ltr,
+                                style: TextStyle(
+                                  color: headerPillFg,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
                                 ),
-                                // Daily completion ratio badge
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: (onLightSky
-                                            ? Colors.white
-                                            : palette.tealAccent)
-                                        .withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    '$completedCount/${allForDay.length}',
-                                    style: TextStyle(
-                                      color: onLightSky
-                                          ? Colors.white
-                                          : palette.tealAccent,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 10),
                           WeekStrip(state: state, onLightSky: onLightSky),
                         ],
                       ),
@@ -486,6 +489,52 @@ class _TodayScreenState extends State<TodayScreen> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              const Spacer(),
+              if (items.length >= 2)
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => RoutineRunnerScreen(
+                          state: widget.state,
+                          title: label,
+                          habits: items,
+                          date: selected,
+                        ),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.tealAccent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.play_arrow_rounded,
+                          size: 14,
+                          color: palette.tealAccent,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          s.startRoutineBtn,
+                          style: TextStyle(
+                            color: palette.tealAccent,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

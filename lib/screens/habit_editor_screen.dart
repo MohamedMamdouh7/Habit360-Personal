@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/habit_icons.dart';
 import '../data/habit_presets.dart';
+import '../data/prayer_times.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/app_strings_v2.dart';
+import '../l10n/app_strings_v3.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -43,8 +45,12 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
   late int _colorValue;
   late String _iconKey;
   TimeOfDay? _reminder;
+  PrayerReminderRule? _prayerReminder;
   late List<String> _subtasks;
+  late List<DhikrStep> _dhikrSteps;
   late final TextEditingController _subtaskController;
+  late final TextEditingController _stepTextController;
+  late final TextEditingController _stepCountController;
   late final TextEditingController _savedMoneyController;
   late final TextEditingController _savedMinutesController;
   late final TextEditingController _dailyTargetController;
@@ -115,7 +121,13 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         habitColorPalette.first.toARGB32();
     _iconKey = existing?.iconKey ?? preset?.iconKey ?? 'sun';
     _subtasks = List<String>.from(existing?.subtasks ?? const []);
+    _dhikrSteps = List<DhikrStep>.from(
+      existing?.dhikrSteps ?? preset?.dhikrSteps ?? const [],
+    );
+    _prayerReminder = existing?.prayerReminder;
     _subtaskController = TextEditingController();
+    _stepTextController = TextEditingController();
+    _stepCountController = TextEditingController(text: '33');
     _savedMoneyController = TextEditingController(
       text: (existing?.dailySavedMoney ?? 0) > 0
           ? existing!.dailySavedMoney.toStringAsFixed(0)
@@ -139,7 +151,7 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
     );
     final existingUnit =
         (existing?.targetUnit ?? preset?.targetUnit ?? '').trim();
-    if (_dailyTargetCount <= 1) {
+    if (_dailyTargetCount <= 1 && _dhikrSteps.isEmpty) {
       _selectedUnitKey = 'check';
       _customUnitController = TextEditingController();
     } else if (_knownUnitKeys.contains(existingUnit) &&
@@ -167,6 +179,8 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
   void dispose() {
     _nameController.dispose();
     _subtaskController.dispose();
+    _stepTextController.dispose();
+    _stepCountController.dispose();
     _savedMoneyController.dispose();
     _savedMinutesController.dispose();
     _dailyTargetController.dispose();
@@ -217,15 +231,22 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
     final savedMinutes =
         int.tryParse(_savedMinutesController.text.trim()) ?? 0;
 
+    final hasSequence = _goalKind == HabitGoalKind.build &&
+        _dhikrSteps.isNotEmpty;
+    final sequenceSum = _dhikrSteps.fold<int>(0, (sum, st) => sum + st.target);
     final isQuantified = _goalKind == HabitGoalKind.build &&
         (effectiveSchedule == HabitScheduleType.daily ||
             effectiveSchedule == HabitScheduleType.interval) &&
-        _selectedUnitKey != 'check';
+        (_selectedUnitKey != 'check' || hasSequence);
     final parsedTarget =
         (int.tryParse(_dailyTargetController.text.trim()) ?? _dailyTargetCount)
             .clamp(1, 1000000);
-    final effectiveTarget = isQuantified ? parsedTarget : 1;
-    final effectiveUnit = isQuantified ? _resolvedUnitLabel(s) : '';
+    final effectiveTarget = hasSequence
+        ? sequenceSum.clamp(1, 1000000)
+        : (isQuantified ? parsedTarget : 1);
+    final effectiveUnit = hasSequence
+        ? (_selectedUnitKey == 'check' ? s.unitTimes : _resolvedUnitLabel(s))
+        : (isQuantified ? _resolvedUnitLabel(s) : '');
 
     final quickSteps = _quickStepsController.text
         .split(RegExp(r'[,،\s]+'))
@@ -260,6 +281,9 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         cardGradient: _cardGradient,
         dhikrText:
             _goalKind == HabitGoalKind.build ? _dhikrController.text.trim() : '',
+        dhikrSteps: hasSequence ? _dhikrSteps : const [],
+        prayerReminder: _prayerReminder,
+        clearPrayerReminder: _prayerReminder == null,
         timeOfDay: _timeOfDay,
         reminderHour: _reminder?.hour,
         reminderMinute: _reminder?.minute,
@@ -293,6 +317,8 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
         cardGradient: _cardGradient,
         dhikrText:
             _goalKind == HabitGoalKind.build ? _dhikrController.text.trim() : '',
+        dhikrSteps: hasSequence ? _dhikrSteps : const [],
+        prayerReminder: _prayerReminder,
         timeOfDay: _timeOfDay,
         reminderHour: _reminder?.hour,
         reminderMinute: _reminder?.minute,
@@ -1130,6 +1156,208 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
                         );
                       }).toList(),
                     ),
+                    const Divider(height: 22),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.dhikrSequenceLabel,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                s.dhikrSequenceHint,
+                                style: TextStyle(
+                                  color: palette.textMuted,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ActionChip(
+                          avatar: const Icon(Icons.bolt_rounded, size: 16),
+                          label: Text(
+                            s.presetTasbih33,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _dhikrSteps = const [
+                                DhikrStep(text: 'سبحان الله', target: 33),
+                                DhikrStep(text: 'الحمد لله', target: 33),
+                                DhikrStep(text: 'الله أكبر', target: 34),
+                              ];
+                              _selectedUnitKey = 'times';
+                              _dailyTargetCount = 100;
+                              _dailyTargetController.text = '100';
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    if (_dhikrSteps.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      ...List.generate(_dhikrSteps.length, (idx) {
+                        final st = _dhikrSteps[idx];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.scaffoldBg,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    st.text,
+                                    style: TextStyle(
+                                      color: palette.textPrimary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '×${st.target}',
+                                  textDirection: TextDirection.ltr,
+                                  style: TextStyle(
+                                    color: palette.tealAccent,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                    color: palette.textMuted,
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      _dhikrSteps.removeAt(idx);
+                                      if (_dhikrSteps.isNotEmpty) {
+                                        final sum = _dhikrSteps.fold<int>(
+                                          0,
+                                          (a, b) => a + b.target,
+                                        );
+                                        _dailyTargetCount = sum;
+                                        _dailyTargetController.text = '$sum';
+                                      }
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: _stepTextController,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 13,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: s.dhikrStepTextHint,
+                              hintStyle: TextStyle(
+                                color: palette.textMuted,
+                                fontSize: 12,
+                              ),
+                              isDense: true,
+                              filled: true,
+                              fillColor: palette.scaffoldBg,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 68,
+                          child: TextField(
+                            controller: _stepCountController,
+                            keyboardType: TextInputType.number,
+                            textDirection: TextDirection.ltr,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 13,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: s.dhikrStepCountHint,
+                              hintTextDirection: TextDirection.ltr,
+                              hintStyle: TextStyle(
+                                color: palette.textMuted,
+                                fontSize: 11.5,
+                              ),
+                              isDense: true,
+                              filled: true,
+                              fillColor: palette.scaffoldBg,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton.filledTonal(
+                          tooltip: s.addDhikrStepBtn,
+                          icon: const Icon(Icons.add_rounded),
+                          onPressed: () {
+                            final phrase = _stepTextController.text.trim();
+                            final count =
+                                int.tryParse(_stepCountController.text.trim()) ??
+                                    33;
+                            if (phrase.isEmpty || count <= 0) return;
+                            setState(() {
+                              _dhikrSteps.add(
+                                DhikrStep(
+                                  text: phrase,
+                                  target: count.clamp(1, 100000),
+                                ),
+                              );
+                              _stepTextController.clear();
+                              final sum = _dhikrSteps.fold<int>(
+                                0,
+                                (a, b) => a + b.target,
+                              );
+                              _selectedUnitKey = 'times';
+                              _dailyTargetCount = sum;
+                              _dailyTargetController.text = '$sum';
+                            });
+                          },
+                        ),
+                      ],
+                    ),
                   ],
                 ],
               ),
@@ -1359,6 +1587,153 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
                       }).toList(),
                     ),
                   const Divider(height: 12),
+                  // Prayer-time relative reminder (Egypt offline calculation)
+                  Builder(builder: (context) {
+                    final city = widget.state.currentCity;
+                    final schedule = PrayerTimesCalculator.calculate(
+                      date: DateTime.now(),
+                      city: city,
+                    );
+                    final rule = _prayerReminder;
+                    final previewTime = rule != null
+                        ? schedule.shiftedTime(rule.prayer, rule.offsetMinutes)
+                        : null;
+                    final isBefore = (rule?.offsetMinutes ?? 0) < 0;
+                    final isAfter = (rule?.offsetMinutes ?? 0) > 0;
+                    final absOff = (rule?.offsetMinutes ?? 15).abs();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.mosque_outlined,
+                              size: 18,
+                              color: rule != null
+                                  ? palette.tealAccent
+                                  : palette.textMuted,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                s.prayerReminderTitle,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (rule != null)
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => _prayerReminder = null),
+                                child: Text(s.prayerClear),
+                              ),
+                          ],
+                        ),
+                        Text(
+                          previewTime != null
+                              ? '${rule!.label(widget.state.isAr)} · ${s.formatTime(previewTime.$1, previewTime.$2)} (${city.name(widget.state.isAr)})'
+                              : s.prayerReminderDesc,
+                          style: TextStyle(
+                            color: previewTime != null
+                                ? palette.tealAccent
+                                : palette.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: previewTime != null
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: PrayerKey.values.map((pk) {
+                            final selected = rule?.prayer == pk;
+                            return ChoiceChip(
+                              label: Text(pk.label(widget.state.isAr)),
+                              selected: selected,
+                              onSelected: (sel) {
+                                setState(() {
+                                  if (!sel) {
+                                    _prayerReminder = null;
+                                  } else {
+                                    _prayerReminder = PrayerReminderRule(
+                                      prayer: pk,
+                                      offsetMinutes: rule?.offsetMinutes ?? 15,
+                                    );
+                                  }
+                                });
+                              },
+                            );
+                          }).toList(),
+                        ),
+                        if (rule != null) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            children: [
+                              ChoiceChip(
+                                label: Text(s.prayerBefore),
+                                selected: isBefore,
+                                onSelected: (_) => setState(
+                                  () => _prayerReminder = PrayerReminderRule(
+                                    prayer: rule.prayer,
+                                    offsetMinutes: -(absOff == 0 ? 15 : absOff),
+                                  ),
+                                ),
+                              ),
+                              ChoiceChip(
+                                label: Text(s.prayerAt),
+                                selected: rule.offsetMinutes == 0,
+                                onSelected: (_) => setState(
+                                  () => _prayerReminder = PrayerReminderRule(
+                                    prayer: rule.prayer,
+                                    offsetMinutes: 0,
+                                  ),
+                                ),
+                              ),
+                              ChoiceChip(
+                                label: Text(s.prayerAfter),
+                                selected: isAfter,
+                                onSelected: (_) => setState(
+                                  () => _prayerReminder = PrayerReminderRule(
+                                    prayer: rule.prayer,
+                                    offsetMinutes: absOff == 0 ? 15 : absOff,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (rule.offsetMinutes != 0) ...[
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              children: const [5, 10, 15, 20, 30, 45, 60]
+                                  .map((mins) {
+                                final selected = absOff == mins;
+                                return ChoiceChip(
+                                  label: Text(
+                                    widget.state.isAr ? '$mins د' : '${mins}m',
+                                  ),
+                                  selected: selected,
+                                  onSelected: (_) => setState(
+                                    () => _prayerReminder = PrayerReminderRule(
+                                      prayer: rule.prayer,
+                                      offsetMinutes: isBefore ? -mins : mins,
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ],
+                      ],
+                    );
+                  }),
+                  const Divider(height: 16),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     value: _smartNudgeEnabled,

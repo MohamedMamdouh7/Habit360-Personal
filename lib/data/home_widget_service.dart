@@ -62,4 +62,41 @@ class HomeWidgetService {
       return null;
     }
   }
+
+  static Future<void> updateTasbihWidget({
+    required String habitId,
+    required String title,
+    required String dhikr,
+    required int remaining,
+    required int target,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel
+          .invokeMethod<void>('updateTasbihWidget', {
+            'habitId': habitId,
+            'title': title,
+            'dhikr': dhikr,
+            'remaining': remaining,
+            'target': target,
+          })
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {}
+  }
+
+  /// Returns map of `{habitId: tapCount}` queued by the native Tasbih Home Widget.
+  static Future<Map<String, int>> consumePendingTasbihTaps() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return const {};
+    }
+    try {
+      final raw = await _channel
+          .invokeMapMethod<String, dynamic>('consumePendingTasbihTaps')
+          .timeout(const Duration(seconds: 2));
+      if (raw == null) return const {};
+      return raw.map((k, v) => MapEntry(k, (v as num?)?.toInt() ?? 0));
+    } catch (_) {
+      return const {};
+    }
+  }
 }

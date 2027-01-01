@@ -5,8 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/backup_crypto.dart';
 import '../data/do7a_sync_service.dart';
+import '../data/egypt_cities.dart';
 import '../data/home_widget_service.dart';
 import '../data/notification_service.dart';
+import '../data/prayer_times.dart';
+import '../data/weather_service.dart';
 import '../models/habit.dart';
 import '../theme/app_theme.dart';
 
@@ -73,6 +76,14 @@ class AppState extends ChangeNotifier {
   bool _hapticsEnabled = true;
   bool _soundEnabled = true;
   bool _celebrationEnabled = true;
+  String _cityId = 'cairo';
+  bool _weatherEnabled = true;
+  WeatherSnapshot? _cachedWeather;
+  bool _weatherLoading = false;
+  bool _volumeButtonCounting = false;
+  bool _keepScreenOn = true;
+  double _dhikrFontSize = 22.0;
+  KhatmahPlan _khatmahPlan = const KhatmahPlan();
   AppFontScale _fontScale = AppFontScale.medium;
   List<String> _visibleNavTabs = List<String>.from(kAllNavTabIds);
   final Set<String> _hiddenCategories = {};
@@ -199,6 +210,15 @@ class AppState extends ChangeNotifier {
   bool get hapticsEnabled => _hapticsEnabled;
   bool get soundEnabled => _soundEnabled;
   bool get celebrationEnabled => _celebrationEnabled;
+  String get cityId => _cityId;
+  EgyptCity get currentCity => egyptCityById(_cityId);
+  bool get weatherEnabled => _weatherEnabled;
+  WeatherSnapshot? get cachedWeather => _cachedWeather;
+  bool get weatherLoading => _weatherLoading;
+  bool get volumeButtonCounting => _volumeButtonCounting;
+  bool get keepScreenOn => _keepScreenOn;
+  double get dhikrFontSize => _dhikrFontSize;
+  KhatmahPlan get khatmahPlan => _khatmahPlan;
   AppFontScale get fontScale => _fontScale;
   List<String> get visibleNavTabs => List.unmodifiable(_visibleNavTabs);
   Set<String> get hiddenCategories => Set.unmodifiable(_hiddenCategories);
@@ -247,11 +267,30 @@ class AppState extends ChangeNotifier {
     _syncNotificationPolicies();
     final today = logicalToday();
     final periodMet = isPeriodGoalMetOn(habit, today);
+    final remaining = habit.isQuantified
+        ? (habit.dailyTargetCount - countForDate(habit.id, today))
+            .clamp(0, habit.dailyTargetCount)
+        : null;
+
+    var effectiveHabit = habit;
+    if (habit.prayerReminder != null) {
+      final schedule = PrayerTimesCalculator.calculate(
+        date: today,
+        city: currentCity,
+      );
+      final (ph, pm) = schedule.shiftedTime(
+        habit.prayerReminder!.prayer,
+        habit.prayerReminder!.offsetMinutes,
+      );
+      effectiveHabit = habit.copyWith(reminderHour: ph, reminderMinute: pm);
+    }
+
     await NotificationService.instance.scheduleHabitReminder(
-      habit,
+      effectiveHabit,
       isAr: isAr,
       nextIntervalDue: nextDueDateForHabit(habit),
       completedToday: isCompletedOnDate(habit, today) || periodMet,
+      remainingCount: remaining,
       snoozeUntilDate: periodMet ? nextPeriodStartDate(habit, today) : null,
     );
   }
@@ -301,8 +340,12 @@ class AppState extends ChangeNotifier {
     _syncNotificationPolicies();
     await _maybeAutoBackup(prefs);
     await applyPendingWidgetCompletions();
+    await applyPendingTasbihTaps();
     _syncHomeWidget();
     refreshDo7aFolderName();
+    if (_weatherEnabled) {
+      refreshWeather();
+    }
     _loaded = true;
     notifyListeners();
   }
@@ -336,6 +379,30 @@ class AppState extends ChangeNotifier {
           habit.goalKind == HabitGoalKind.quit ? 1 : habit.dailyTargetCount;
       _logs.putIfAbsent(habit.id, () => {})[formatDateKey(today)] = target;
       await NotificationService.instance.cancelSmartNudge(habit.id);
+      changed = true;
+    }
+    if (changed) {
+      notifyListeners();
+      await _persist();
+    }
+  }
+
+  /// Processes any `+1` tasbih taps queued by the native Android Tasbih Home Widget.
+  Future<void> applyPendingTasbihTaps() async {
+    final taps = await HomeWidgetService.consumePendingTasbihTaps();
+    if (taps.isEmpty) return;
+    final today = logicalToday();
+    var changed = false;
+    for (final entry in taps.entries) {
+      if (entry.value <= 0) continue;
+      final matches = _habits.where((h) => h.id == entry.key);
+      if (matches.isEmpty) continue;
+      final habit = matches.first;
+      final key = formatDateKey(today);
+      final current =
+          (_logs[habit.id]?[key] ?? 0).clamp(0, habit.dailyTargetCount);
+      final next = (current + entry.value).clamp(0, habit.dailyTargetCount);
+      _logs.putIfAbsent(habit.id, () => {})[key] = next;
       changed = true;
     }
     if (changed) {
@@ -423,10 +490,48 @@ class AppState extends ChangeNotifier {
       topPendingHabitId: top?.id,
       topPendingHabitTitle: top?.title,
     );
+
+    final tasbihCandidates = pendingList
+        .where((h) =>
+            h.goalKind == HabitGoalKind.build &&
+            (h.dhikrText.trim().isNotEmpty ||
+                h.hasDhikrSequence ||
+                h.category == 'spiritual') &&
+            h.dailyTargetCount > 1)
+        .toList();
+    final fallbackCounted = pendingList
+        .where((h) => h.goalKind == HabitGoalKind.build && h.dailyTargetCount > 1)
+        .toList();
+    final pickedTasbih = tasbihCandidates.isNotEmpty
+        ? tasbihCandidates.first
+        : (fallbackCounted.isNotEmpty ? fallbackCounted.first : null);
+    if (pickedTasbih != null) {
+      final doneCount = countForDate(pickedTasbih.id, today);
+      final left = (pickedTasbih.dailyTargetCount - doneCount)
+          .clamp(0, pickedTasbih.dailyTargetCount);
+      final dhikrLine = pickedTasbih.hasDhikrSequence
+          ? pickedTasbih.dhikrSteps.first.text
+          : pickedTasbih.dhikrText.trim();
+      await HomeWidgetService.updateTasbihWidget(
+        habitId: pickedTasbih.id,
+        title: pickedTasbih.title,
+        dhikr: dhikrLine.isNotEmpty ? dhikrLine : pickedTasbih.title,
+        remaining: left,
+        target: pickedTasbih.dailyTargetCount,
+      );
+    } else {
+      await HomeWidgetService.updateTasbihWidget(
+        habitId: '',
+        title: isAr ? 'المسبحة' : 'Tasbih',
+        dhikr: isAr ? 'أضف عادة أذكار للبدء' : 'Add a dhikr habit to start',
+        remaining: 0,
+        target: 0,
+      );
+    }
   }
 
   Map<String, dynamic> _toJsonMap() => {
-        'version': 4,
+        'version': 5,
         'exportedAt': DateTime.now().toIso8601String(),
         'settings': {
           'themeMode': _themeMode.name,
@@ -454,6 +559,13 @@ class AppState extends ChangeNotifier {
           'hapticsEnabled': _hapticsEnabled,
           'soundEnabled': _soundEnabled,
           'celebrationEnabled': _celebrationEnabled,
+          'cityId': _cityId,
+          'weatherEnabled': _weatherEnabled,
+          'cachedWeather': _cachedWeather?.toJson(),
+          'volumeButtonCounting': _volumeButtonCounting,
+          'keepScreenOn': _keepScreenOn,
+          'dhikrFontSize': _dhikrFontSize,
+          'khatmahPlan': _khatmahPlan.toJson(),
           'fontScale': _fontScale.name,
           'visibleNavTabs': _visibleNavTabs,
           'hiddenCategories': _hiddenCategories.toList(),
@@ -515,6 +627,22 @@ class AppState extends ChangeNotifier {
       _hapticsEnabled = settings['hapticsEnabled'] as bool? ?? true;
       _soundEnabled = settings['soundEnabled'] as bool? ?? true;
       _celebrationEnabled = settings['celebrationEnabled'] as bool? ?? true;
+      _cityId = settings['cityId'] as String? ?? 'cairo';
+      _weatherEnabled = settings['weatherEnabled'] as bool? ?? true;
+      final weatherRaw = settings['cachedWeather'];
+      _cachedWeather = weatherRaw is Map
+          ? WeatherSnapshot.fromJson(Map<String, dynamic>.from(weatherRaw))
+          : null;
+      _volumeButtonCounting =
+          settings['volumeButtonCounting'] as bool? ?? false;
+      _keepScreenOn = settings['keepScreenOn'] as bool? ?? true;
+      _dhikrFontSize =
+          ((settings['dhikrFontSize'] as num?)?.toDouble() ?? 22.0)
+              .clamp(16.0, 36.0);
+      final khatmahRaw = settings['khatmahPlan'];
+      _khatmahPlan = khatmahRaw is Map
+          ? KhatmahPlan.fromJson(Map<String, dynamic>.from(khatmahRaw))
+          : const KhatmahPlan();
       _fontScale = AppFontScale.values.firstWhere(
         (f) => f.name == settings['fontScale'],
         orElse: () => AppFontScale.medium,
@@ -845,6 +973,182 @@ class AppState extends ChangeNotifier {
     _celebrationEnabled = value;
     notifyListeners();
     await _persist();
+  }
+
+  Future<void> setCityId(String id) async {
+    if (_cityId == id) return;
+    _cityId = id;
+    notifyListeners();
+    await _persist();
+    await rescheduleAllNotifications();
+    if (_weatherEnabled) {
+      await refreshWeather(force: true);
+    }
+  }
+
+  Future<void> setWeatherEnabled(bool value) async {
+    _weatherEnabled = value;
+    notifyListeners();
+    await _persist();
+    if (value) {
+      await refreshWeather();
+    }
+  }
+
+  Future<void> refreshWeather({bool force = false}) async {
+    if (_weatherLoading) return;
+    if (!force && _cachedWeather != null && _cachedWeather!.isFreshFor(_cityId)) {
+      return;
+    }
+    _weatherLoading = true;
+    notifyListeners();
+    final fetched = await WeatherService.fetchCurrent(currentCity);
+    _weatherLoading = false;
+    if (fetched != null) {
+      _cachedWeather = fetched;
+      await _persist();
+    }
+    notifyListeners();
+  }
+
+  Future<void> setVolumeButtonCounting(bool value) async {
+    _volumeButtonCounting = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setKeepScreenOn(bool value) async {
+    _keepScreenOn = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDhikrFontSize(double size) async {
+    _dhikrFontSize = size.clamp(16.0, 36.0);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateKhatmahPlan(KhatmahPlan plan) async {
+    _khatmahPlan = plan;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Logs [delta] pages toward the active Khatmah plan and returns `true` if a Khatmah was just completed.
+  Future<bool> logKhatmahPages(int delta) async {
+    final nextPage = (_khatmahPlan.currentPage + delta).clamp(0, 604);
+    final justFinished = _khatmahPlan.currentPage < 604 && nextPage == 604;
+    _khatmahPlan = _khatmahPlan.copyWith(
+      enabled: true,
+      currentPage: nextPage,
+      startDate: _khatmahPlan.startDate ?? logicalToday(),
+      completedKhatmahs: justFinished
+          ? _khatmahPlan.completedKhatmahs + 1
+          : _khatmahPlan.completedKhatmahs,
+    );
+    notifyListeners();
+    await _persist();
+    return justFinished;
+  }
+
+  Future<void> startNewKhatmah(int targetDays) async {
+    _khatmahPlan = KhatmahPlan(
+      enabled: true,
+      currentPage: 0,
+      targetDays: targetDays.clamp(1, 365),
+      startDate: logicalToday(),
+      completedKhatmahs: _khatmahPlan.completedKhatmahs,
+    );
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Total raw reps/counts logged for [habit] in [monthDate].
+  int habitRepsInMonth(Habit habit, DateTime monthDate) {
+    final prefix =
+        '${monthDate.year.toString().padLeft(4, '0')}-${monthDate.month.toString().padLeft(2, '0')}-';
+    final map = _logs[habit.id];
+    if (map == null) return 0;
+    var sum = 0;
+    for (final entry in map.entries) {
+      if (entry.key.startsWith(prefix) && entry.value > 0) {
+        sum += entry.value;
+      }
+    }
+    return sum;
+  }
+
+  /// Total raw reps/counts logged for [habit] across all time.
+  int habitTotalRepsAllTime(Habit habit) {
+    final map = _logs[habit.id];
+    if (map == null) return 0;
+    var sum = 0;
+    for (final v in map.values) {
+      if (v > 0) sum += v;
+    }
+    return sum;
+  }
+
+  /// Combined raw reps/counts across all quantified build habits for [monthDate].
+  int totalRepsInMonth(DateTime monthDate) {
+    var sum = 0;
+    for (final h in _habits) {
+      if (h.goalKind == HabitGoalKind.build && h.dailyTargetCount > 1) {
+        sum += habitRepsInMonth(h, monthDate);
+      }
+    }
+    return sum;
+  }
+
+  /// Combined raw reps/counts across all quantified build habits for all time.
+  int get totalRepsAllTime {
+    var sum = 0;
+    for (final h in _habits) {
+      if (h.goalKind == HabitGoalKind.build && h.dailyTargetCount > 1) {
+        sum += habitTotalRepsAllTime(h);
+      }
+    }
+    return sum;
+  }
+
+  /// Total focus session minutes recorded in [monthDate].
+  int focusMinutesInMonth(DateTime monthDate) {
+    var sum = 0;
+    for (final fs in _focusSessions) {
+      if (fs.completedAt.year == monthDate.year &&
+          fs.completedAt.month == monthDate.month) {
+        sum += fs.durationMinutes;
+      }
+    }
+    return sum;
+  }
+
+  /// Highest-completion habit in [monthDate] (for Monthly Recap card).
+  Habit? bestHabitInMonth(DateTime monthDate) {
+    final list = activeHabits;
+    if (list.isEmpty) return null;
+    final daysInMonth = DateUtils.getDaysInMonth(monthDate.year, monthDate.month);
+    Habit? best;
+    var bestRate = -1.0;
+    for (final h in list) {
+      var scheduled = 0;
+      var done = 0;
+      for (var day = 1; day <= daysInMonth; day++) {
+        final d = DateTime(monthDate.year, monthDate.month, day);
+        if (d.isAfter(logicalToday())) break;
+        if (!isHabitScheduledOnDate(h, d)) continue;
+        scheduled++;
+        if (isCompletedOnDate(h, d)) done++;
+      }
+      if (scheduled == 0) continue;
+      final rate = done / scheduled;
+      if (rate > bestRate) {
+        bestRate = rate;
+        best = h;
+      }
+    }
+    return best;
   }
 
   Future<void> setFontScale(AppFontScale scale) async {

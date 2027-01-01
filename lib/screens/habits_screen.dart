@@ -2,11 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import '../data/habit_icons.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/app_strings_v2.dart';
+import '../l10n/app_strings_v3.dart';
 import '../models/habit.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/tab_header_bar.dart';
 import 'habit_detail_screen.dart';
 import 'habit_editor_screen.dart';
+import 'khatmah_screen.dart';
 import 'trash_screen.dart';
 
 enum _HabitsFilter { all, overdue, paused, quit, archived }
@@ -63,47 +66,100 @@ class _HabitsScreenState extends State<HabitsScreen> {
       bottom: false,
       child: Column(
         children: [
+          TabHeaderBar(
+            title: s.allHabits,
+            leading: IconButton(
+              tooltip: s.khatmahTitle,
+              icon: Icon(
+                Icons.menu_book_rounded,
+                color: palette.tealAccent,
+              ),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => KhatmahScreen(state: widget.state),
+                  ),
+                );
+              },
+            ),
+            trailing: IconButton(
+              tooltip: s.trashTitle,
+              icon: Badge(
+                isLabelVisible: widget.state.trashItems.isNotEmpty,
+                label: Text('${widget.state.trashItems.length}'),
+                child: Icon(
+                  Icons.delete_outline_rounded,
+                  color: palette.textSecondary,
+                ),
+              ),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TrashScreen(state: widget.state),
+                  ),
+                );
+              },
+            ),
+          ),
+          // Compact Quran Khatmah banner inside Habits tab
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 12, 6),
-            child: Row(
-              children: [
-                Text(
-                  s.allHabits,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: InkWell(
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => KhatmahScreen(state: widget.state),
+                  ),
+                );
+              },
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: palette.cardBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: palette.tealAccent.withValues(alpha: 0.28),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  '(${list.length})',
-                  style: TextStyle(
-                    color: palette.textMuted,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: s.trashTitle,
-                  icon: Badge(
-                    isLabelVisible: widget.state.trashItems.isNotEmpty,
-                    label: Text('${widget.state.trashItems.length}'),
-                    child: Icon(
-                      Icons.delete_outline_rounded,
-                      color: palette.textSecondary,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.auto_stories_rounded,
+                      color: palette.tealAccent,
+                      size: 20,
                     ),
-                  ),
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => TrashScreen(state: widget.state),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        widget.state.khatmahPlan.currentPage > 0
+                            ? '${s.khatmahTitle} · ${widget.state.khatmahPlan.currentPage}/604'
+                            : s.khatmahTitle,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    );
-                  },
+                    ),
+                    Text(
+                      '${list.length} ${s.navHabits}',
+                      style: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: palette.textMuted,
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
 

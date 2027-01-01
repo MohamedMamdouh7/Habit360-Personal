@@ -5,7 +5,17 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.os.Build
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -16,12 +26,18 @@ import androidx.work.workDataOf
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : FlutterFragmentActivity() {
     private val widgetChannel = "com.personal.habittracker/widget"
     private val do7aChannel = "com.personal.habittracker/do7a_sync"
+    private val deviceChannelName = "com.personal.habittracker/device"
     private val pickFolderRequestCode = 4072
     private var pendingFolderResult: MethodChannel.Result? = null
+    private var deviceMethodChannel: MethodChannel? = null
+    private var volumeCountingEnabled = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -65,6 +81,50 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }
 
+                    "updateTasbihWidget" -> {
+                        try {
+                            val tPrefs = getSharedPreferences(
+                                TasbihWidgetProvider.PREFS_NAME,
+                                Context.MODE_PRIVATE
+                            )
+                            tPrefs.edit()
+                                .putString("habitId", call.argument<String>("habitId") ?: "")
+                                .putString("title", call.argument<String>("title") ?: "تسبيح سريع")
+                                .putString("dhikr", call.argument<String>("dhikr") ?: "")
+                                .putInt("remaining", call.argument<Int>("remaining") ?: 0)
+                                .putInt("target", call.argument<Int>("target") ?: 0)
+                                .apply()
+                            val manager = AppWidgetManager.getInstance(this)
+                            val ids = manager.getAppWidgetIds(
+                                ComponentName(this, TasbihWidgetProvider::class.java)
+                            )
+                            TasbihWidgetProvider.updateAll(this, manager, ids)
+                        } catch (_: Exception) {}
+                        result.success(null)
+                    }
+
+                    "consumePendingTasbihTaps" -> {
+                        try {
+                            val tPrefs = getSharedPreferences(
+                                TasbihWidgetProvider.PREFS_NAME,
+                                Context.MODE_PRIVATE
+                            )
+                            val raw = tPrefs.getString("tapQueue", "{}") ?: "{}"
+                            tPrefs.edit().remove("tapQueue").apply()
+                            val json = JSONObject(raw)
+                            val map = HashMap<String, Int>()
+                            val keys = json.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next()
+                                val v = json.optInt(k, 0)
+                                if (v > 0) map[k] = v
+                            }
+                            result.success(map)
+                        } catch (_: Exception) {
+                            result.success(emptyMap<String, Int>())
+                        }
+                    }
+
                     "consumeLaunchRoute" -> {
                         val route = intent?.getStringExtra("launch_route")
                         if (!route.isNullOrBlank()) {
@@ -78,6 +138,49 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        deviceMethodChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            deviceChannelName
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setKeepScreenOn" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        runOnUiThread {
+                            try {
+                                if (enabled) {
+                                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                } else {
+                                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                }
+                            } catch (_: Exception) {}
+                        }
+                        result.success(null)
+                    }
+
+                    "setVolumeCountingEnabled" -> {
+                        volumeCountingEnabled = call.argument<Boolean>("enabled") ?: false
+                        result.success(null)
+                    }
+
+                    "exportArabicPdf" -> {
+                        val fileName = call.argument<String>("fileName") ?: "habit360_report.pdf"
+                        val title = call.argument<String>("title") ?: "تقرير عاداتي"
+                        val subtitle = call.argument<String>("subtitle") ?: ""
+                        val lines = call.argument<List<String>>("lines") ?: emptyList()
+                        try {
+                            val path = renderArabicPdf(fileName, title, subtitle, lines)
+                            result.success(path)
+                        } catch (_: Exception) {
+                            result.success(null)
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, do7aChannel)
             .setMethodCallHandler { call, result ->
@@ -201,6 +304,116 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (volumeCountingEnabled &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            deviceMethodChannel?.invokeMethod("onVolumeButton", null)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun buildRtlLayout(text: String, paint: TextPaint, width: Int): StaticLayout {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_RTL)
+                .setLineSpacing(4f, 1.15f)
+                .setIncludePad(true)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            StaticLayout(text, paint, width, Layout.Alignment.ALIGN_NORMAL, 1.15f, 4f, true)
+        }
+    }
+
+    private fun renderArabicPdf(
+        fileName: String,
+        title: String,
+        subtitle: String,
+        lines: List<String>
+    ): String {
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 40
+        val contentWidth = pageWidth - (margin * 2)
+
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0D2537")
+            textSize = 18f
+            isFakeBoldText = true
+        }
+        val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#00796B")
+            textSize = 11.5f
+            isFakeBoldText = true
+        }
+        val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1E293B")
+            textSize = 11.5f
+        }
+        val rulePaint = Paint().apply {
+            color = Color.parseColor("#CBD5E1")
+            strokeWidth = 1f
+        }
+
+        val doc = PdfDocument()
+        var pageNum = 1
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+        var canvas = page.canvas
+        var y = margin.toFloat()
+
+        val titleLayout = buildRtlLayout(title, titlePaint, contentWidth)
+        canvas.save()
+        canvas.translate(margin.toFloat(), y)
+        titleLayout.draw(canvas)
+        canvas.restore()
+        y += titleLayout.height + 8f
+
+        if (subtitle.isNotBlank()) {
+            val subLayout = buildRtlLayout(subtitle, subtitlePaint, contentWidth)
+            canvas.save()
+            canvas.translate(margin.toFloat(), y)
+            subLayout.draw(canvas)
+            canvas.restore()
+            y += subLayout.height + 10f
+        }
+
+        canvas.drawLine(margin.toFloat(), y, (pageWidth - margin).toFloat(), y, rulePaint)
+        y += 14f
+
+        for (line in lines) {
+            if (line.isBlank()) {
+                y += 8f
+                continue
+            }
+            val lineLayout = buildRtlLayout(line, bodyPaint, contentWidth)
+            if (y + lineLayout.height > pageHeight - margin) {
+                doc.finishPage(page)
+                pageNum++
+                page = doc.startPage(
+                    PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create()
+                )
+                canvas = page.canvas
+                y = margin.toFloat()
+            }
+            canvas.save()
+            canvas.translate(margin.toFloat(), y)
+            lineLayout.draw(canvas)
+            canvas.restore()
+            y += lineLayout.height + 6f
+        }
+
+        doc.finishPage(page)
+        val outFile = File(cacheDir, fileName)
+        FileOutputStream(outFile).use { fos ->
+            doc.writeTo(fos)
+        }
+        doc.close()
+        return outFile.absolutePath
     }
 
     @Deprecated("Deprecated in Java")

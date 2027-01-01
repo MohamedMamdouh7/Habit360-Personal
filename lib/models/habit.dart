@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../data/prayer_times.dart';
 
 /// Special log values stored in `logs[habitId][dateKey]`.
 const int kSkippedLogValue = -2;
@@ -159,6 +160,8 @@ class Habit {
     this.snoozedToDates = const [],
     this.cardGradient = false,
     this.dhikrText = '',
+    this.dhikrSteps = const [],
+    this.prayerReminder,
   });
 
   final String id;
@@ -224,6 +227,14 @@ class Habit {
 
   /// Optional dhikr, supplication, or mantra shown above the interactive tap counter.
   final String dhikrText;
+
+  /// Optional ordered sequence of dhikr steps (e.g. SubhanAllah 33 -> Alhamdulillah 33 -> Allahu Akbar 34).
+  final List<DhikrStep> dhikrSteps;
+
+  /// Optional prayer-time relative reminder rule (e.g. 15 minutes after Fajr).
+  final PrayerReminderRule? prayerReminder;
+
+  bool get hasDhikrSequence => dhikrSteps.isNotEmpty;
 
   /// Optional ordered sub-steps for habit stacking / routine checklist.
   final List<String> subtasks;
@@ -332,6 +343,9 @@ class Habit {
     List<String>? snoozedToDates,
     bool? cardGradient,
     String? dhikrText,
+    List<DhikrStep>? dhikrSteps,
+    PrayerReminderRule? prayerReminder,
+    bool clearPrayerReminder = false,
     List<String>? subtasks,
     double? dailySavedMoney,
     int? dailySavedMinutes,
@@ -368,6 +382,10 @@ class Habit {
       snoozedToDates: snoozedToDates ?? this.snoozedToDates,
       cardGradient: cardGradient ?? this.cardGradient,
       dhikrText: dhikrText ?? this.dhikrText,
+      dhikrSteps: dhikrSteps ?? this.dhikrSteps,
+      prayerReminder: clearPrayerReminder
+          ? null
+          : (prayerReminder ?? this.prayerReminder),
       subtasks: subtasks ?? this.subtasks,
       dailySavedMoney: dailySavedMoney ?? this.dailySavedMoney,
       dailySavedMinutes: dailySavedMinutes ?? this.dailySavedMinutes,
@@ -405,6 +423,8 @@ class Habit {
         'snoozedToDates': snoozedToDates,
         'cardGradient': cardGradient,
         'dhikrText': dhikrText,
+        'dhikrSteps': dhikrSteps.map((s) => s.toJson()).toList(),
+        'prayerReminder': prayerReminder?.toJson(),
         'subtasks': subtasks,
         'dailySavedMoney': dailySavedMoney,
         'dailySavedMinutes': dailySavedMinutes,
@@ -440,6 +460,20 @@ class Habit {
     final parsedSnoozedTo = snoozedToRaw is List
         ? snoozedToRaw.map((e) => e.toString()).toList()
         : const <String>[];
+
+    final stepsRaw = json['dhikrSteps'];
+    final parsedSteps = stepsRaw is List
+        ? stepsRaw
+            .whereType<Map>()
+            .map((m) => DhikrStep.fromJson(Map<String, dynamic>.from(m)))
+            .where((s) => s.text.trim().isNotEmpty && s.target > 0)
+            .toList()
+        : const <DhikrStep>[];
+
+    final prayerRaw = json['prayerReminder'];
+    final parsedPrayer = prayerRaw is Map
+        ? PrayerReminderRule.fromJson(Map<String, dynamic>.from(prayerRaw))
+        : null;
 
     return Habit(
       id: json['id'] as String? ??
@@ -494,6 +528,8 @@ class Habit {
       snoozedToDates: parsedSnoozedTo,
       cardGradient: json['cardGradient'] as bool? ?? false,
       dhikrText: json['dhikrText'] as String? ?? '',
+      dhikrSteps: parsedSteps,
+      prayerReminder: parsedPrayer,
       subtasks: parsedSubtasks,
       dailySavedMoney: (json['dailySavedMoney'] as num?)?.toDouble() ?? 0.0,
       dailySavedMinutes: (json['dailySavedMinutes'] as num?)?.toInt() ?? 0,
@@ -802,3 +838,127 @@ class HabitStats {
 
 /// Day completion status for calendars and week strips.
 enum DayStatus { none, skipped, partial, full }
+
+/// A single step inside a multi-dhikr sequence (e.g. SubhanAllah × 33).
+class DhikrStep {
+  const DhikrStep({
+    required this.text,
+    required this.target,
+  });
+
+  final String text;
+  final int target;
+
+  Map<String, dynamic> toJson() => {
+        'text': text,
+        'target': target,
+      };
+
+  factory DhikrStep.fromJson(Map<String, dynamic> json) => DhikrStep(
+        text: json['text'] as String? ?? '',
+        target: ((json['target'] as num?)?.toInt() ?? 1).clamp(1, 100000),
+      );
+}
+
+/// Reminder anchored relative to one of the 5 daily prayers (negative = before, positive = after).
+class PrayerReminderRule {
+  const PrayerReminderRule({
+    required this.prayer,
+    this.offsetMinutes = 0,
+  });
+
+  final PrayerKey prayer;
+  final int offsetMinutes;
+
+  String label(bool isAr) {
+    final p = prayer.label(isAr);
+    if (offsetMinutes == 0) {
+      return isAr ? 'عند أذان $p' : 'At $p';
+    }
+    final abs = offsetMinutes.abs();
+    if (offsetMinutes < 0) {
+      return isAr ? 'قبل $p بـ $abs د' : '${abs}m before $p';
+    }
+    return isAr ? 'بعد $p بـ $abs د' : '${abs}m after $p';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'prayer': prayer.name,
+        'offsetMinutes': offsetMinutes,
+      };
+
+  factory PrayerReminderRule.fromJson(Map<String, dynamic> json) =>
+      PrayerReminderRule(
+        prayer: PrayerKey.values.firstWhere(
+          (k) => k.name == json['prayer'],
+          orElse: () => PrayerKey.fajr,
+        ),
+        offsetMinutes: ((json['offsetMinutes'] as num?)?.toInt() ?? 0).clamp(-180, 180),
+      );
+}
+
+/// Quran Khatmah progress tracker (standard 604-page Madani Mushaf).
+class KhatmahPlan {
+  const KhatmahPlan({
+    this.enabled = false,
+    this.currentPage = 0,
+    this.targetDays = 30,
+    this.startDate,
+    this.completedKhatmahs = 0,
+  });
+
+  final bool enabled;
+  final int currentPage;
+  final int targetDays;
+  final DateTime? startDate;
+  final int completedKhatmahs;
+
+  int get remainingPages => (604 - currentPage).clamp(0, 604);
+
+  int get dailyGoalPages {
+    final d = targetDays < 1 ? 1 : targetDays;
+    return (604 / d).ceil().clamp(1, 604);
+  }
+
+  DateTime estimatedFinishDate(DateTime today) {
+    if (remainingPages <= 0) return dateOnly(today);
+    final daysLeft = (remainingPages / dailyGoalPages).ceil();
+    return dateOnly(today).add(Duration(days: daysLeft));
+  }
+
+  KhatmahPlan copyWith({
+    bool? enabled,
+    int? currentPage,
+    int? targetDays,
+    DateTime? startDate,
+    int? completedKhatmahs,
+  }) =>
+      KhatmahPlan(
+        enabled: enabled ?? this.enabled,
+        currentPage: currentPage ?? this.currentPage,
+        targetDays: targetDays ?? this.targetDays,
+        startDate: startDate ?? this.startDate,
+        completedKhatmahs: completedKhatmahs ?? this.completedKhatmahs,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'currentPage': currentPage,
+        'targetDays': targetDays,
+        'startDate': startDate != null ? formatDateKey(startDate!) : null,
+        'completedKhatmahs': completedKhatmahs,
+      };
+
+  factory KhatmahPlan.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const KhatmahPlan();
+    return KhatmahPlan(
+      enabled: json['enabled'] as bool? ?? false,
+      currentPage: ((json['currentPage'] as num?)?.toInt() ?? 0).clamp(0, 604),
+      targetDays: ((json['targetDays'] as num?)?.toInt() ?? 30).clamp(1, 365),
+      startDate: json['startDate'] is String
+          ? parseDateKey(json['startDate'] as String)
+          : null,
+      completedKhatmahs: ((json['completedKhatmahs'] as num?)?.toInt() ?? 0).clamp(0, 10000),
+    );
+  }
+}

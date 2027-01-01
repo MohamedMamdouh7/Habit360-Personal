@@ -565,12 +565,13 @@ class HabitCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                // Inline Start Counter bar for pending counted / dhikr habits
+                // Inline Start Counter bar for pending counted / dhikr / sequence habits
                 if (!completed &&
                     !skipped &&
                     habit.goalKind == HabitGoalKind.build &&
                     (habit.dailyTargetCount > 1 ||
-                        habit.dhikrText.trim().isNotEmpty))
+                        habit.dhikrText.trim().isNotEmpty ||
+                        habit.hasDhikrSequence))
                   Padding(
                     padding: EdgeInsets.fromLTRB(
                       compact ? 11 : 14,
@@ -584,6 +585,19 @@ class HabitCard extends StatelessWidget {
                           Expanded(
                             child: Text(
                               habit.dhikrText.trim(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          )
+                        else if (habit.hasDhikrSequence)
+                          Expanded(
+                            child: Text(
+                              '${habit.dhikrSteps.map((st) => '${st.target}').join(' · ')} — ${habit.dhikrSteps.first.text}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
