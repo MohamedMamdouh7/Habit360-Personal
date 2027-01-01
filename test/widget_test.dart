@@ -11,6 +11,7 @@ import 'package:my_habit_tracker/main.dart';
 import 'package:my_habit_tracker/models/habit.dart';
 import 'package:my_habit_tracker/screens/counter_screen.dart';
 import 'package:my_habit_tracker/screens/focus_screen.dart';
+import 'package:my_habit_tracker/screens/habit_editor_screen.dart';
 import 'package:my_habit_tracker/screens/khatmah_screen.dart';
 import 'package:my_habit_tracker/state/app_state.dart';
 import 'package:my_habit_tracker/theme/app_theme.dart';
@@ -1115,5 +1116,83 @@ void main() {
       find.descendant(of: find.byType(TabHeaderBar), matching: find.text('--°')),
       findsOneWidget,
     );
+  });
+
+  testWidgets(
+      'HabitEditorScreen 33-33-34 preset stays mutable so steps can be deleted and added',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final state = AppState();
+    await state.load();
+    await state.setLocale(const Locale('ar'));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppThemeMode.dark),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: HabitEditorScreen(state: state),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    final listView = find.byType(Scrollable).first;
+
+    // Switch to 'times' unit so Dhikr sequence card is visible
+    final timesChip = find.text('مرات');
+    await tester.scrollUntilVisible(timesChip, 250, scrollable: listView);
+    await tester.ensureVisible(timesChip);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.tap(timesChip);
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Load 33-33-34 Tasbih preset
+    final presetBtn = find.text('إضافة تسبيح ٣٣-٣٣-٣٤');
+    await tester.scrollUntilVisible(presetBtn, 250, scrollable: listView);
+    await tester.ensureVisible(presetBtn);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.tap(presetBtn);
+    await tester.pump(const Duration(milliseconds: 200));
+
+    await tester.scrollUntilVisible(find.text('×34'), 160, scrollable: listView);
+    await tester.ensureVisible(find.text('×34'));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('×33'), findsNWidgets(2));
+    expect(find.text('×34'), findsOneWidget);
+
+    // Delete the first step (should NOT throw UnsupportedError)
+    final deleteStepBtn = find.byIcon(Icons.close_rounded).first;
+    await tester.ensureVisible(deleteStepBtn);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(deleteStepBtn);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('×33'), findsOneWidget);
+
+    // Add a new custom step ('واحد', 20)
+    final addBtn = find.byTooltip('إضافة ذكر للتسلسل');
+    await tester.scrollUntilVisible(addBtn, 160, scrollable: listView);
+    await tester.ensureVisible(addBtn);
+    await tester.pump(const Duration(milliseconds: 150));
+    final textField = find.widgetWithText(TextField, 'نص الذكر');
+    final countField = find.widgetWithText(TextField, 'العدد');
+    await tester.enterText(textField, 'واحد');
+    await tester.enterText(countField, '20');
+    await Scrollable.ensureVisible(
+      tester.element(addBtn),
+      alignment: 0.5,
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(addBtn);
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('واحد'), findsOneWidget);
+    expect(find.text('×20'), findsOneWidget);
   });
 }

@@ -1196,10 +1196,10 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
                           ),
                           onPressed: () {
                             setState(() {
-                              _dhikrSteps = const [
-                                DhikrStep(text: 'سبحان الله', target: 33),
-                                DhikrStep(text: 'الحمد لله', target: 33),
-                                DhikrStep(text: 'الله أكبر', target: 34),
+                              _dhikrSteps = [
+                                const DhikrStep(text: 'سبحان الله', target: 33),
+                                const DhikrStep(text: 'الحمد لله', target: 33),
+                                const DhikrStep(text: 'الله أكبر', target: 34),
                               ];
                               _selectedUnitKey = 'times';
                               _dailyTargetCount = 100;
@@ -1543,15 +1543,19 @@ class _HabitEditorScreenState extends State<HabitEditorScreen> {
                   const Divider(height: 16),
                   Row(
                     children: [
-                      Text(
-                        s.extraRemindersLabel,
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                      Expanded(
+                        child: Text(
+                          s.extraRemindersLabel,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       TextButton.icon(
                         onPressed: () async {
                           final picked = await showTimePicker(
