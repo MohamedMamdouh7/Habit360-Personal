@@ -1204,12 +1204,26 @@ void main() {
     final state = AppState();
     await state.load();
     expect(state.liveWeatherBgEnabled, isTrue);
+    expect(state.starryNightEnabled, isFalse);
+
+    // Enabling Starry Night turns off Live Weather automatically
+    await state.setStarryNightEnabled(true);
+    expect(state.starryNightEnabled, isTrue);
+    expect(state.liveWeatherBgEnabled, isFalse);
+
+    // Enabling Live Weather turns off Starry Night automatically
+    await state.setLiveWeatherBgEnabled(true);
+    expect(state.liveWeatherBgEnabled, isTrue);
+    expect(state.starryNightEnabled, isFalse);
 
     await state.setLiveWeatherBgEnabled(false);
+    expect(state.liveWeatherBgEnabled, isFalse);
+    expect(state.starryNightEnabled, isFalse);
     final backup = state.exportBackupJson();
     final restored = AppState();
     expect(await restored.importBackupJson(backup), isTrue);
     expect(restored.liveWeatherBgEnabled, isFalse);
+    expect(restored.starryNightEnabled, isFalse);
 
     final samples = [
       (0, true, DateTime(2027, 1, 1, 12, 0)), // clear day

@@ -53,7 +53,7 @@ class AppState extends ChangeNotifier {
 
   AppThemeMode _themeMode = AppThemeMode.darkBlue;
   int? _customAccentValue;
-  bool _starryNightEnabled = true;
+  bool _starryNightEnabled = false;
   bool _liveWeatherBgEnabled = true;
   bool _showDailyQuote = true;
   bool _showFocusCard = true;
@@ -603,8 +603,11 @@ class AppState extends ChangeNotifier {
         orElse: () => AppThemeMode.darkBlue,
       );
       _customAccentValue = (settings['customAccentValue'] as num?)?.toInt();
-      _starryNightEnabled = settings['starryNightEnabled'] as bool? ?? true;
       _liveWeatherBgEnabled = settings['liveWeatherBgEnabled'] as bool? ?? true;
+      _starryNightEnabled = settings['starryNightEnabled'] as bool? ?? false;
+      if (_liveWeatherBgEnabled && _starryNightEnabled) {
+        _starryNightEnabled = false;
+      }
       _showDailyQuote = settings['showDailyQuote'] as bool? ?? true;
       _showFocusCard = settings['showFocusCard'] as bool? ?? true;
       _showTodosCard = settings['showTodosCard'] as bool? ?? true;
@@ -847,12 +850,18 @@ class AppState extends ChangeNotifier {
 
   Future<void> setStarryNightEnabled(bool value) async {
     _starryNightEnabled = value;
+    if (value) {
+      _liveWeatherBgEnabled = false;
+    }
     notifyListeners();
     await _persist();
   }
 
   Future<void> setLiveWeatherBgEnabled(bool value) async {
     _liveWeatherBgEnabled = value;
+    if (value) {
+      _starryNightEnabled = false;
+    }
     notifyListeners();
     await _persist();
   }
